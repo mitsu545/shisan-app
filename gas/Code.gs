@@ -4,6 +4,8 @@
  * 読むメール（読むだけ。送信・削除・ラベル付けはしない）
  *   1. 楽天カード「お支払予定金額のご案内」 … 今月の引き落とし額と日（カード①）
  *   2. 楽天カード「カード利用のお知らせ（速報版）」 … 月ごとの利用額（カード①の見込み）
+ *   2b. 楽天カード「カード利用のお知らせ（確定版）」 … 支払月つきの明細。速報と照らし合わせて、
+ *       来月の請求の「明細が来た分」「お知らせだけの分」「お知らせが来ない毎月の分（投信・ガス等）」を出す
  *   3. 三井住友「ご利用のお知らせ」 … 月ごとの利用額（カード②の見込み）
  *   3b. 三井住友「お支払い金額のお知らせ」 … 今月の引き落とし額と日（カード②）
  *   4. マネーフォワードME「入金／出金のお知らせ」 … 楽天銀行の入出金（1万円以上）
@@ -15,6 +17,8 @@
 
 var DAYS_BILL = 230;  // 請求のご案内：何日前まで読むか（請求額÷利用額の比を出すのに使う）
 var DAYS_HIST = 230;  // 利用額・入出金：何日前まで読むか（半年分の傾向に使う）
+var DAYS_R1 = 80;     // 楽天の確定版：何日前まで読むか（支払月ごとの合計に使う）
+var DAYS_PEND = 45;   // 確定版がまだ来ていない速報：何日前の利用まで数えるか（古いものは取消などとみなす）
 var MAX_AGE_HOURS = 26; // 保存した結果が、これより古ければ読み直す（時間）
 
 function doGet(e) {
@@ -35,9 +39,11 @@ function doGet(e) {
 
 /** 読み直して保存する（毎日自動で動く） */
 function refresh() {
+  var rk = readRakuten_();
   var out = {
     bills: readBills_(),
-    usage: { card1: readRakutenUsage_(), card2: readSmbcUsage_() },
+    usage: { card1: rk.usage, card2: readSmbcUsage_() },
+    r1: rk.r1,
     moves: readMoves_(),
     since: new Date(Date.now() - DAYS_HIST * 86400000).toISOString().slice(0, 10),
     at: new Date().toISOString()
@@ -80,14 +86,38 @@ function readBills_() {
   return out;
 }
 
-/* 2. 楽天カードの速報：「■利用日: 2026/11/02 … ■利用金額: 1,234 円」を月ごとに合計 */
-function readRakutenUsage_() {
-  var sum = {};
-  eachMessage_('from:info@mail.rakuten-card.co.jp subject:速報版', DAYS_HIST, function (body) {
+/* 2. 楽天カード
+ *   速報版：「■利用日: 2026/11/02 … ■利用金額: 1,234 円」→ 月ごとの利用額
+ *   確定版：「■利用日 … ■利用金額: 5,634 円 ■支払月: 2026/11」→ 支払月ごとの合計
+ *   同じ金額で利用日が4日以内なら同じ買い物とみなし、照らし合わせる
+ *     conf[支払月] … 確定版の合計（明細が来た分）
+ *     fix[支払月]  … 速報が来なかった確定版の合計（投信積立・ガス・水道など毎月の自動払い）
+ *     pend         … 確定版がまだ来ていない速報 [{d:利用日, a:金額}] */
+function readRakuten_() {
+  var usage = {}, quick = [], limit = Date.now() - (DAYS_R1 + 20) * 86400000;
+  eachMessage_('from:info@mail.rakuten-card.co.jp subject:速報版', DAYS_HIST, function (body, msg) {
     var re = /■利用日[\s:：]*(\d{4})\/(\d{1,2})\/(\d{1,2})[\s\S]*?■利用金額[\s:：]*([\d,]+)/g, m;
-    while ((m = re.exec(body)) !== null) add_(sum, m[1], m[2], num_(m[4]));
+    while ((m = re.exec(body)) !== null) {
+      add_(usage, m[1], m[2], num_(m[4]));
+      if (msg.getDate().getTime() > limit) quick.push({ d: ymd_(m[1], m[2], m[3]), a: num_(m[4]) });
+    }
   });
-  return sum;
+  var conf = {}, fix = {}, used = [];
+  eachMessage_('from:info@mail.rakuten-card.co.jp subject:本人ご利用分 -subject:速報版', DAYS_R1, function (body) {
+    var re = /■利用日[\s:：]*(\d{4})\/(\d{1,2})\/(\d{1,2})[\s\S]*?■利用金額[\s:：]*([\d,]+)\s*円[\s\S]*?■支払月[\s:：]*(\d{4})\/(\d{1,2})/g, m;
+    while ((m = re.exec(body)) !== null) {
+      var d = ymd_(m[1], m[2], m[3]), a = num_(m[4]), pay = m[5] + '-' + pad_(m[6]);
+      conf[pay] = (conf[pay] || 0) + a;
+      var hit = -1;
+      for (var i = 0; i < quick.length; i++) {
+        if (!used[i] && quick[i].a === a && Math.abs(days_(quick[i].d) - days_(d)) <= 4) { hit = i; break; }
+      }
+      if (hit >= 0) used[hit] = true; else fix[pay] = (fix[pay] || 0) + a;
+    }
+  });
+  var from = new Date(Date.now() - DAYS_PEND * 86400000).toISOString().slice(0, 10);
+  var pend = quick.filter(function (q, i) { return !used[i] && q.d >= from; });
+  return { usage: usage, r1: { conf: conf, fix: fix, pend: pend } };
 }
 
 /* 3. 三井住友の利用通知：「◇利用日：2026/11/14 13:41 … ◇利用金額：4,175円」を月ごとに合計 */
@@ -133,9 +163,11 @@ function add_(sum, y, mo, v) { var k = y + '-' + pad_(mo); sum[k] = (sum[k] || 0
 function num_(s) { return parseInt(String(s).replace(/,/g, ''), 10) || 0; }
 function pad_(n) { n = +n; return (n < 10 ? '0' : '') + n; }
 function ymd_(y, m, d) { return y + '-' + pad_(m) + '-' + pad_(d); }
+function days_(ymd) { var p = ymd.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000; }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 /* エディタで実行して、ログで読み取り結果を確かめる用（保存はしない） */
 function test() {
-  Logger.log(JSON.stringify({ bills: readBills_(), usage: { card1: readRakutenUsage_(), card2: readSmbcUsage_() }, moves: readMoves_() }, null, 1));
+  var rk = readRakuten_();
+  Logger.log(JSON.stringify({ bills: readBills_(), usage: { card1: rk.usage, card2: readSmbcUsage_() }, r1: rk.r1, moves: readMoves_() }, null, 1));
 }
