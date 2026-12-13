@@ -93,7 +93,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
   <div class="small" id="ask-carry" style="color:var(--est-ink)"></div>
 </div>
 
-<div class="hero" id="hero"><div class="cap">今すぐ貯金に回せる</div>
+<div class="hero" id="hero"><div class="cap">貯金に移せるお金</div>
   <div class="big" id="avail">—<small>万円</small></div><div class="note" id="avail-note"></div></div>
 
 <div class="tile"><div class="cap">今月末に残りそう</div>
@@ -105,22 +105,6 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
   <div class="v num" id="next">—<small>万円</small></div>
   <details id="next-det"><summary id="next-sum">内訳とカードの支出</summary><div id="next-note"></div></details></div>
 
-<div class="tile" id="save-tile">
-  <div class="cap" id="save-head"></div>
-  <div id="save-ok">
-    <div class="cap" style="margin-top:10px">Zaimの「貯金」（固定費）を</div>
-    <div class="v num" id="save-amt">—<small>円</small></div>
-    <div class="cap" id="save-diff" style="margin-top:2px"></div>
-  </div>
-  <div id="save-ng" hidden></div>
-  <div id="cap-box" hidden>
-    <div class="cap" style="margin-top:16px">支出（今月のカード利用の合計）の上限</div>
-    <input type="range" id="cap-range" step="10000">
-    <div class="rg"><span id="cap-lo"></span><b id="cap-now"></b><span id="cap-hi"></span></div>
-    <div class="cap" id="cap-note" style="font-size:13px;margin-top:4px"></div>
-    <button class="chk" id="cap-reset" style="margin-top:8px">ペースのままに戻す</button>
-  </div>
-  <details><summary>計算の根拠</summary><div id="save-why"></div></details></div>
 
 <button class="toggle" id="btn-flow">▼ 今月の流れを見る</button>
 <div id="flow" hidden></div>
@@ -166,7 +150,6 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 <!-- 設定 -->
 <dialog id="dlg-set"><h2>設定</h2>
   <label>残したい額（円）</label><input type="number" inputmode="numeric" id="s-target">
-  <label>Zaimの「貯金」（固定費）に今入れている金額（円）</label><input type="number" inputmode="numeric" id="s-zai" placeholder="例：45000">
   <div class="sec">預金の進捗</div>
   <label>SBI（貯金用）の残高（円）　変わったときだけ入れ直す</label><input type="number" inputmode="numeric" id="s-sbi">
   <label>月ごとの目標（貼り付け。1行に「2026-11 236」のように 年-月 と 万円）</label><textarea id="s-goals" rows="5" placeholder="2026-11 236&#10;2026-12 240"></textarea>
@@ -178,7 +161,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
   <div class="sec">毎月の予定（翌月に自動でコピー）</div>
   <div class="tpl cap"><span>名前</span><span>日</span><span>金額（出るのは−）</span><span>不確実</span></div>
   <div id="s-tpl"></div>
-  <div class="small">「不確実」に✓した入金（精算など）は、実際に入るまで「今すぐ貯金に回せる額」に入れません。</div>
+  <div class="small">「不確実」に✓した入金（精算など）は、実際に入るまで「途中でいちばん少ない日」の計算に入れません（月末の見込みには入れます）。</div>
   <div class="sec">メールから自動で取り込む（任意）</div>
   <label>GAS WebアプリのURL</label><input type="url" id="s-gas" placeholder="https://script.google.com/macros/s/.../exec">
   <label>合言葉（GASに設定したもの）</label><input id="s-token" autocomplete="off">
@@ -217,7 +200,7 @@ var MATCH={seisan:{d:[1,11],min:30000,max:200000,dir:1},rent:{d:[8,12],min:10000
   salary:{d:[12,16],min:280000,max:360000,dir:1},ideco:{d:[24,29],min:22000,max:24000,dir:-1},card2:{d:[25,29],min:1,max:100000,dir:-1},card1:{d:[26,30],min:1,max:9e9,dir:-1}};
 
 var SYNC_ERR="";
-var S={target:500000,zaiSave:45000,sbi:0,goals:{},hist:{},tab:"y",tpl:DEFAULT_TPL,months:{},gas:"",token:"",feed:null,feedAt:null,used:{}};
+var S={target:500000,sbi:0,goals:{},hist:{},tab:"y",tpl:DEFAULT_TPL,months:{},gas:"",token:"",feed:null,feedAt:null,used:{}};
 try{var raw=store.get(KEY);if(raw)S=Object.assign(S,JSON.parse(raw));}catch(e){}
 function save(){store.set(KEY,JSON.stringify(S));}
 
@@ -306,10 +289,6 @@ function nextEnd(cap){var c=calc(YM);if(c.start==null)return null;var n=addYm(YM
     tot+=a;parts.push({key:t.key,name:t.name,amt:a});});
   var nm=S.months[n];if(nm)nm.memos.forEach(function(x){if(x.kind!=="card"){var v=x.kind==="in"?x.amt:-x.amt;tot+=v;parts.push({key:"memo",name:x.name,amt:v});}});
   var est=c.end+tot;return{est:est,lo:est-dn,hi:est+up,base:est-dn/2,end:c.end,parts:parts,cardEst:sumEst,cardDone:sumDone};}
-/* 貯金の目安：今月の安全分と、来月末（やや悪い側）の安全分の、少ないほう */
-function advice(cap){var c=calc(YM);if(c.start==null)return null;var nx=nextEnd(cap);if(!nx)return null;
-  var now=c.minSafe-S.target,next=nx.base-S.target;
-  return{now:now,next:next,amt:Math.max(0,Math.floor(Math.min(now,next)/1000)*1000),nx:nx,c:c};}
 
 /* ---------- メールからの取り込み（GAS） ---------- */
 function applyFeed(){var f=S.feed;if(!f)return;
@@ -340,41 +319,6 @@ function tag(e){
   if(e.day<TODAY)return '<span class="tag t-wait">'+(e.unsure&&e.amt>0?'入金待ち':'未確認')+'</span>';  /* 日付は過ぎたが、メールでまだ確認できていない */
   return '<span class="tag t-est">見込み</span>';}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
-function yen(n){return Math.round(n).toLocaleString("ja-JP");}
-function whyLines(ad){return '<div class="ds">今月：いちばん少ない日の残高 − 残したい額 '+m0(S.target)+'万 ＝ '+(ad.now<0?"−":"")+man(Math.abs(ad.now))+'万</div>'
-  +'<div class="ds">来月末（やや悪い側 '+man(ad.nx.base)+'万）− 残したい額 ＝ '+(ad.next<0?"−":"")+man(Math.abs(ad.next))+'万</div>'
-  +'<div class="ds">この2つの少ないほうが、今月の貯金の上限です（1,000円未満は切り捨て）。精算など入金待ちの分は数えていません。来月の貯金は含めていません。</div>';}
-function renderSave(mcap){
-  var p0=advice(null);if(!p0){$("save-tile").hidden=true;return;}$("save-tile").hidden=false;
-  var pace=p0.nx.cardEst,done=p0.nx.cardDone,cur=S.zaiSave||0;
-  /* ① 今月が残したい額に届かないとき：必要な額を出す（スライダーは出さない） */
-  if(p0.now<0){
-    $("save-head").textContent="今月は、残したい額 "+m0(S.target)+"万に届きません";
-    $("save-ok").hidden=true;$("cap-box").hidden=true;$("save-ng").hidden=false;
-    var need=-p0.next,room=pace>0?Math.max(0,pace-done):0;
-    var nt=need<=0?"届く見込み":(need<=room?"カード利用をあと "+man(need)+"万 抑えると届く":"あと "+man(need-room)+"万円（これ以上カードを使わなくても）");
-    $("save-ng").innerHTML='<div class="cap" style="margin-top:10px">'+m0(S.target)+'万にするために必要な額</div>'
-      +'<div class="dr"><span>今月</span><span class="num minus">あと '+man(-p0.now)+'万円</span></div>'
-      +'<div class="dr"><span>来月末</span><span class="num">'+nt+'</span></div>'
-      +'<div class="ds" style="margin-top:10px">Zaimの「貯金」（固定費）：今の '+yen(cur)+'円 → 今月は入れない（0円）</div>'
-      +'<div class="ds">※ 今月の不足は、カード利用を抑えても変わりません（引き落としは来月だから）</div>';
-    $("save-why").innerHTML=whyLines(p0);return;}
-  /* ② 超えているとき：抑えた場合に、Zaimの貯金をいくらにできるか */
-  $("save-ok").hidden=false;$("save-ng").hidden=true;
-  var lo=Math.ceil(done/10000)*10000,hi=Math.max(lo+10000,Math.round(pace*1.5/10000)*10000);
-  var v=mcap!=null?mcap:pace;v=Math.max(lo,Math.min(hi,v));
-  var ad=advice(pace>0?v:null);
-  $("save-head").textContent=pace>0?"支出を "+man(v)+"万 に抑えた場合":"今月の支出（カード利用）の見込みがまだありません";
-  $("save-amt").innerHTML=yen(ad.amt)+"<small>円 にできる</small>";
-  var diff=ad.amt-cur,extra="";
-  if(ad.amt===0&&ad.next<0){var more=-ad.next;extra=more<=Math.max(0,v-done)?"。来月末が足りないため、カード利用をあと "+man(more)+"万 抑えると貯金できます":"。来月末が足りないため、これ以上抑えても貯金できません";}
-  $("save-diff").textContent="今のZaimの設定 "+yen(cur)+"円 → "+(diff===0?"そのまま":(diff>0?"＋":"−")+yen(Math.abs(diff))+"円")+extra;
-  $("save-why").innerHTML=whyLines(ad);
-  $("cap-box").hidden=!(pace>0);
-  if(pace>0){var r=$("cap-range");r.min=lo;r.max=hi;r.value=v;
-    $("cap-lo").textContent=man(lo)+"万（いま使った額）";$("cap-hi").textContent=man(hi)+"万";
-    $("cap-now").textContent=man(v)+"万";var d=pace-v;
-    $("cap-note").textContent="いまのペースは 約"+man(pace)+"万"+(d>0?"（約"+man(d)+"万 抑える想定）":d<0?"（約"+man(-d)+"万 多く使う想定）":"");}}
 
 /* ---------- 預金の進捗（楽天＋SBI と、月ごとの目標） ---------- */
 function parseGoals(t){var g={};String(t).split(/\n/).forEach(function(l){var m=l.match(/(\d{4})\s*[-\/年.]\s*(\d{1,2})\D+?([\d,]+(?:\.\d+)?)/);if(!m)return;
@@ -385,11 +329,11 @@ function ymLabel(ym,first){var y=+ym.slice(2,4),m=+ym.slice(5);return(m===1||fir
 function progressRows(){
   var keys=Object.keys(S.goals||{}).sort(),from=keys.length?(keys[0]<YM?keys[0]:YM):YM,to=keys.length?keys[keys.length-1]:addYm(YM,1);
   if(to<addYm(YM,1))to=addYm(YM,1);
-  var c=calc(YM),sbi=S.sbi||0,mcap=S.months[YM]&&S.months[YM].cap,rows=[];
+  var c=calc(YM),sbi=S.sbi||0,rows=[];
   for(var ym=from;ym<=to;ym=addYm(ym,1)){var r={ym:ym,goal:S.goals[ym]!=null?S.goals[ym]:null,kind:"future",val:null};
     if(ym<YM){var h=S.hist[ym];if(h){r.kind="done";r.val=h.main+h.sbi;r.est=!!h.est;}}
     else if(ym===YM&&c.start!=null){r.kind="cur";r.val=c.end+sbi;r.now=c.todayBal+sbi;}
-    else if(ym===addYm(YM,1)&&c.start!=null){var nx=nextEnd(mcap!=null?mcap:null);r.kind="next";r.val=nx.est+sbi;r.lo=nx.lo+sbi;r.hi=nx.hi+sbi;}
+    else if(ym===addYm(YM,1)&&c.start!=null){var nx=nextEnd(null);r.kind="next";r.val=nx.est+sbi;r.lo=nx.lo+sbi;r.hi=nx.hi+sbi;}
     rows.push(r);}
   return rows;}
 function chartSvg(rows){
@@ -437,19 +381,21 @@ function render(){
   var own=S.months[YM].start!=null;$("ask-start").hidden=own;
   $("ask-carry").textContent=!own&&c.start!=null?"いまは前の月からの引き継ぎ（見込み "+man(c.start)+"万）で計算しています。実際の残高を入れると正確になります":"";$("ask-month").textContent=mo;
   if(c.start==null){["avail","end","next"].forEach(function(id){$(id).innerHTML='—<small>万円</small>';});
-    $("avail-note").textContent="月初の残高を入れると計算します";$("save-tile").hidden=true;$("flow").innerHTML="";return;}
-  var av=c.minSafe-S.target;
+    $("avail-note").textContent="月初の残高を入れると計算します";$("flow").innerHTML="";return;}
+  /* 貯金に移せるお金 ＝ 今月末の見込み − 残したい額 */
+  var av=c.end-S.target;
   $("hero").className="hero"+(av<0?" bad":"");
   $("avail").innerHTML=man(Math.max(0,av))+"<small>万円</small>";
-  var pend=c.pending>0?"入金待ちの精算など +"+man(c.pending)+"万 は数えていません。":"";
-  $("avail-note").textContent=av<0
-    ?"残したい額 "+m0(S.target)+"万まで、あと"+man(-av)+"万足りません。"+(pend?pend+(av+c.pending>=0?"入金されれば足ります。":"入金されても、あと"+man(-(av+c.pending))+"万足りません。"):"")
-    :"残したい額 "+m0(S.target)+"万を守れます"+(c.pending>0?"（精算が入ったら +"+man(c.pending)+"万）":"");
+  $("avail-note").textContent=(av<0
+    ?"今月末は残したい額 "+m0(S.target)+"万まで、あと"+man(-av)+"万足りません"
+    :"今月末の見込み "+man(c.end)+"万 − 残したい額 "+m0(S.target)+"万")
+    +(c.pending>0?"（入金待ちの精算 "+man(c.pending)+"万を含む）":"")
+    +(av>=0&&c.minSafe<S.target?"。途中で一時的に約"+man(c.minSafe)+"万まで下がる日があります":"");
   $("end").innerHTML=man(c.end)+"<small>万円</small>";
   var diff=c.end-S.target;$("end-bar").className="bar"+(diff<0?" bad":"");
   $("end-fill").style.width=Math.max(4,Math.min(100,c.end/(S.target*1.6)*100))+"%";
   $("end-note").textContent="残したい額 "+m0(S.target)+"万 "+(diff<0?"− ":"＋ ")+man(Math.abs(diff))+"万";
-  var mcap=S.months[YM].cap,nx=nextEnd(mcap!=null?mcap:null),nm=S.months[YM].memos.filter(function(x){return x.kind==="card";}).length;
+  var nx=nextEnd(null),nm=S.months[YM].memos.filter(function(x){return x.kind==="card";}).length;
   $("next").innerHTML=(nx==null?"—":"約"+Math.round(nx.est/10000))+"<small>万円</small>";
   var asof=S.feedAt?(function(d){return(d.getMonth()+1)+"/"+d.getDate();})(new Date(S.feedAt)):"";
   var row=function(a,b,c,cls){return '<div class="dr'+(cls?" "+cls:"")+'"><span>'+a+'</span><span class="num '+(c||"")+'">'+b+'</span></div>';};
@@ -461,10 +407,8 @@ function render(){
       if(x.key==="card1"||x.key==="card2"){var p=projUsage(x.key,YM);
         if(p&&p.est!=null)h2+='<div class="ds">今月ここまでのカード利用 <b>'+man(p.done)+'万</b>'+(asof?'（'+asof+'時点）':'')+' → 月末までに約'+man(p.est)+'万'+(p.avg!=null?'（過去'+p.n+'か月の平均 '+man(p.avg)+'万）':'')+'</div>';}});
     h2+=row("来月末の見込み","約"+Math.round(nx.est/10000)+"万","","tot");
-    if(mcap!=null)h2+='<div class="ds">※「カード利用を'+man(mcap)+'万に抑える」設定で計算しています</div>';
     h2+='<div class="ds">カードは「今月ここまでのペース」と「過去の月の平均」を、日がたつほどペース寄りに混ぜて予測。精算・給料は過去の入金から、家賃などは毎月の予定から。'+(nm?'支出メモ '+nm+'件。':'')+'</div>';}
   $("next-note").innerHTML=h2;
-  renderSave(mcap);
   if(S.tab==="p")renderProgress();
   $("btn-flow").textContent=($("flow").hidden?"▼":"▲")+" 今月の流れを見る（"+c.ev.length+"件）";
   var h='<div class="it"><span class="d">'+mo+'/1</span><span class="n">月初の残高</span><span class="b num">'+man(c.start)+'万</span></div>';
@@ -489,8 +433,6 @@ function render(){
 
 /* ---------- 操作 ---------- */
 $("in-start").addEventListener("change",function(){var v=parseInt(this.value,10);if(isNaN(v))return;setStart(YM,v);save();render();});
-$("cap-range").addEventListener("input",function(){S.months[YM].cap=parseInt(this.value,10);save();render();});
-$("cap-reset").onclick=function(){S.months[YM].cap=null;save();render();};
 $("tab-y").onclick=function(){showTab("y");save();};
 $("tab-p").onclick=function(){showTab("p");save();};
 $("btn-flow").onclick=function(){$("flow").hidden=!$("flow").hidden;render();};
@@ -514,10 +456,10 @@ $("e-del").onclick=function(){if(!confirm("「"+editing.name+"」を今月から
 
 function tplRow(t){return '<div class="tpl"><input value="'+esc(t.name)+'"><input type="number" inputmode="numeric" value="'+t.day+'"><input type="number" inputmode="numeric" value="'+t.amt+'"><input type="checkbox" '+(t.unsure?"checked":"")+'></div>';}
 $("btn-set").onclick=function(){var an=ensure(YM).anchor;$("s-bal").value=an?an.bal:"";$("s-bal-note").textContent=an?"入力した日："+(+YM.slice(5))+"/"+an.day+"（空にして保存すると、月初の残高からの計算に戻ります）":"";
-  $("s-target").value=S.target;$("s-sbi").value=S.sbi||"";$("s-goals").value=goalsText();goalsNote();$("s-zai").value=S.zaiSave!=null?S.zaiSave:"";$("s-start").value=ensure(YM).start==null?"":S.months[YM].start;
+  $("s-target").value=S.target;$("s-sbi").value=S.sbi||"";$("s-goals").value=goalsText();goalsNote();$("s-start").value=ensure(YM).start==null?"":S.months[YM].start;
   $("s-tpl").innerHTML=S.tpl.map(tplRow).join("");$("s-gas").value=S.gas;$("s-token").value=S.token;$("dlg-set").showModal();};
 $("s-cancel").onclick=function(){$("dlg-set").close();};
-$("s-ok").onclick=function(){S.target=parseInt($("s-target").value,10)||0;S.zaiSave=parseInt($("s-zai").value,10)||0;
+$("s-ok").onclick=function(){S.target=parseInt($("s-target").value,10)||0;
   var st=$("s-start").value;setStart(YM,st===""?null:parseInt(st,10));
   S.sbi=parseInt($("s-sbi").value,10)||0;
   var gl=$("s-goals").value.trim();S.goals=gl?parseGoals(gl):{};
