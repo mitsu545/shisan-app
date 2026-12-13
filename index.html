@@ -96,10 +96,13 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 <div class="hero" id="hero"><div class="cap">貯金に移せるお金</div>
   <div class="big" id="avail">—<small>万円</small></div><div class="note" id="avail-note"></div></div>
 
+<div class="tile warn" id="fix" hidden><div class="cap">残したい額に戻すには</div><div id="fix-body"></div></div>
+
 <div class="tile"><div class="cap">今月末に残りそう</div>
   <div class="v num" id="end">—<small>万円</small></div>
   <div class="bar" id="end-bar"><i id="end-fill" style="width:0"></i></div>
-  <div class="cap" id="end-note" style="margin-top:6px"></div></div>
+  <div class="cap" id="end-note" style="margin-top:6px"></div>
+  <details><summary>なぜこの金額？</summary><div id="end-why"></div></details></div>
 
 <div class="tile"><div class="cap">来月末に残りそう（ざっくり）</div>
   <div class="v num" id="next">—<small>万円</small></div>
@@ -158,7 +161,8 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
   <label>今月の月初残高（円）</label><input type="number" inputmode="numeric" id="s-start">
   <label>今日の残高（円）　口座を見て入れると、ここから先を計算し直します</label><input type="number" inputmode="numeric" id="s-bal" placeholder="空欄＝月初の残高から計算">
   <div class="small" id="s-bal-note"></div>
-  <div class="sec">毎月の予定（翌月に自動でコピー）</div>
+  <div class="sec">毎月の予定（最初の目安。ふだんは触らなくてOK）</div>
+  <div class="small">メールを取り込むと、給料・精算・カードは実際の額や過去の実績に自動で置き換わります。家賃とiDeCoは毎月この額のままです。</div>
   <div class="tpl cap"><span>名前</span><span>日</span><span>金額（出るのは−）</span><span>不確実</span></div>
   <div id="s-tpl"></div>
   <div class="small">「不確実」に✓した入金（精算など）は、実際に入るまで「途中でいちばん少ない日」の計算に入れません（月末の見込みには入れます）。</div>
@@ -320,6 +324,31 @@ function tag(e){
   return '<span class="tag t-est">見込み</span>';}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
 
+/* 今月末の見込みの根拠：出発点＋各入出金（どこから来た金額か） */
+function srcOf(e){var i=e.ref,k=i.key,ym=YM;
+  if(e.type==="memo")return"メモ";
+  if(e.st==="done")return"実際の額（メール）";
+  if(i.manual)return"手で直した額";
+  if(e.st==="fix")return"請求メールの額";
+  if(k==="rent"||k==="ideco")return"固定";
+  if(k==="salary")return histInfo(k,ym)?"先月の給料":"設定の額";
+  if(k==="seisan")return histInfo(k,ym)?"直近3回の平均":"設定の額";
+  if(k==="card1"||k==="card2")return usageOf(k,addYm(ym,-1))!=null?"先月の利用額（メール）":"設定の額";
+  return"設定の額";}
+function renderWhy(c,row){var after=c.an?c.an.day:0,mo=+YM.slice(5);
+  var h=row(c.an?mo+"/"+after+" に入れた残高":"月初の残高",man(c.an?c.an.bal:c.start)+"万");
+  c.ev.forEach(function(e){if(e.day<=after)return;
+    h+=row(e.day+"日 "+esc(e.name)+'<span class="ds"> ・'+srcOf(e)+'</span>',sman(e.amt),e.amt<0?"minus":"plus");});
+  $("end-why").innerHTML=h+row("今月末の見込み",man(c.end)+"万","","tot");}
+/* 残したい額に届かないとき：今月のカード利用をいくらに抑えればよいか */
+function renderFix(c,nx){var t=S.target,h="";
+  if(c.end<t)h+='<div class="ds">今月末は <b>あと'+man(t-c.end)+'万</b> 足りません。カードの引き落としは来月なので、今月の不足はカードを抑えても埋まりません。</div>';
+  if(nx&&nx.est<t){var need=t-nx.est,cap=nx.cardEst-need;
+    if(!(nx.cardEst>0))h+='<div class="ds">来月末も <b>あと'+man(need)+'万</b> 足りません（カードの利用額がまだ取り込まれていないため、抑える目安は出せません）。</div>';
+    else if(cap>=nx.cardDone)h+='<div class="ds">来月末に '+m0(t)+'万へ戻すには、<b>今月のカード利用を合計 約'+man(cap)+'万 以下</b>に抑える（いま '+man(nx.cardDone)+'万 使用・このペースだと 約'+man(nx.cardEst)+'万）。あと使えるのは <b>約'+man(cap-nx.cardDone)+'万</b>。</div>';
+    else h+='<div class="ds">今月これ以上カードを使わなくても、来月末は <b>あと約'+man(t-(nx.est+nx.cardEst-nx.cardDone))+'万</b> 足りません。</div>';}
+  $("fix").hidden=!h;$("fix-body").innerHTML=h;}
+
 /* ---------- 預金の進捗（楽天＋SBI と、月ごとの目標） ---------- */
 function parseGoals(t){var g={};String(t).split(/\n/).forEach(function(l){var m=l.match(/(\d{4})\s*[-\/年.]\s*(\d{1,2})\D+?([\d,]+(?:\.\d+)?)/);if(!m)return;
   var v=parseFloat(m[3].replace(/,/g,""));if(v<100000)v=v*10000;g[m[1]+"-"+pad(+m[2])]=Math.round(v);});return g;}
@@ -381,7 +410,7 @@ function render(){
   var own=S.months[YM].start!=null;$("ask-start").hidden=own;
   $("ask-carry").textContent=!own&&c.start!=null?"いまは前の月からの引き継ぎ（見込み "+man(c.start)+"万）で計算しています。実際の残高を入れると正確になります":"";$("ask-month").textContent=mo;
   if(c.start==null){["avail","end","next"].forEach(function(id){$(id).innerHTML='—<small>万円</small>';});
-    $("avail-note").textContent="月初の残高を入れると計算します";$("flow").innerHTML="";return;}
+    $("avail-note").textContent="月初の残高を入れると計算します";$("fix").hidden=true;$("end-why").innerHTML="";$("flow").innerHTML="";return;}
   /* 貯金に移せるお金 ＝ 今月末の見込み − 残したい額 */
   var av=c.end-S.target;
   $("hero").className="hero"+(av<0?" bad":"");
@@ -409,6 +438,7 @@ function render(){
     h2+=row("来月末の見込み","約"+Math.round(nx.est/10000)+"万","","tot");
     h2+='<div class="ds">カードは「今月ここまでのペース」と「過去の月の平均」を、日がたつほどペース寄りに混ぜて予測。精算・給料は過去の入金から、家賃などは毎月の予定から。'+(nm?'支出メモ '+nm+'件。':'')+'</div>';}
   $("next-note").innerHTML=h2;
+  renderWhy(c,row);renderFix(c,nx);
   if(S.tab==="p")renderProgress();
   $("btn-flow").textContent=($("flow").hidden?"▼":"▲")+" 今月の流れを見る（"+c.ev.length+"件）";
   var h='<div class="it"><span class="d">'+mo+'/1</span><span class="n">月初の残高</span><span class="b num">'+man(c.start)+'万</span></div>';
