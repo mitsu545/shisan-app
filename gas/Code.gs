@@ -5,14 +5,15 @@
  *   1. 楽天カード「お支払予定金額のご案内」 … 今月の引き落とし額と日（カード①）
  *   2. 楽天カード「カード利用のお知らせ（速報版）」 … 月ごとの利用額（カード①の見込み）
  *   3. 三井住友「ご利用のお知らせ」 … 月ごとの利用額（カード②の見込み）
+ *   3b. 三井住友「お支払い金額のお知らせ」 … 今月の引き落とし額と日（カード②）
  *   4. マネーフォワードME「入金／出金のお知らせ」 … 楽天銀行の入出金（1万円以上）
  *
- * しくみ：1日に1回（朝6時ごろ）、結果をスクリプトの中に保存しておく。アプリが開いたときは、保存した結果をすぐ返す。
+ * しくみ：4時間ごとに、結果をスクリプトの中に保存しておく。アプリが開いたときは、保存した結果をすぐ返す。
  *
  * 設定：①スクリプトプロパティに TOKEN（合言葉）を入れる ②エディタで setup を1回実行（毎日の自動更新が始まる）
  */
 
-var DAYS_BILL = 70;   // 請求のご案内：何日前まで読むか
+var DAYS_BILL = 230;  // 請求のご案内：何日前まで読むか（請求額÷利用額の比を出すのに使う）
 var DAYS_HIST = 230;  // 利用額・入出金：何日前まで読むか（半年分の傾向に使う）
 var MAX_AGE_HOURS = 26; // 保存した結果が、これより古ければ読み直す（時間）
 
@@ -56,7 +57,7 @@ function setup() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'refresh') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('refresh').timeBased().everyDays(1).atHour(6).create();
+  ScriptApp.newTrigger('refresh').timeBased().everyHours(4).create();
   Logger.log(JSON.stringify(refresh(), null, 1));
 }
 
@@ -67,6 +68,14 @@ function readBills_() {
     var a = body.match(/合計お支払予定金額\D*?([\d,]+)\s*円/);
     var d = body.match(/お支払日\D*?(\d{4})\/(\d{1,2})\/(\d{1,2})/);
     if (a && d) out.push({ card: 'card1', amount: num_(a[1]), due: ymd_(d[1], d[2], d[3]) });
+  });
+  /* 三井住友：「支払日 12月28日 今月の『…』のお支払い金額 14,331円」。年はメールの日付から */
+  eachMessage_('from:statement@vpass.ne.jp subject:お支払い金額のお知らせ', DAYS_BILL, function (body, msg) {
+    var m = body.match(/支払日\s*(\d{1,2})月(\d{1,2})日[\s\S]*?お支払い金額\s*([\d,]+)\s*円/);
+    if (!m) return;
+    var sent = msg.getDate(), y = sent.getFullYear();
+    if (+m[1] < sent.getMonth() + 1) y++;   // 12月に届いた1月払い
+    out.push({ card: 'card2', amount: num_(m[3]), due: ymd_(y, m[1], m[2]) });
   });
   return out;
 }
