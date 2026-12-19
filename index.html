@@ -347,11 +347,11 @@ function sync(){if(!S.gas){$("sync").textContent="";return;}
 /* ---------- スプシ「預金db」への記録（GAS の doPost） ---------- */
 /* その月の預金（月末）：今月は予報の「今月末に残りそう」＋SBI、前の月までは締めた結果 */
 function depOf(ym){var sbi=S.sbi||0;
-  if(ym===YM){var c=calc(YM);return c.start==null?null:{now:c.todayBal+sbi,end:c.end+sbi,kind:"見込み"};}
-  var h=S.hist[ym];return h?{now:null,end:h.main+h.sbi,kind:h.est?"推定":"実績"}:null;}
+  if(ym===YM){var c=calc(YM);return c.start==null?null:{now:c.todayBal+sbi,end:c.end+sbi,kind:"見込み",main:c.end};}
+  var h=S.hist[ym];return h?{now:null,end:h.main+h.sbi,kind:h.est?"推定":"実績",main:h.main}:null;}
 function sheetRow(ym){var d=depOf(ym),a=S.assets[ym]||{};
   if(!d&&a.total==null&&a.stock==null)return null;
-  return{month:ym,now:d?d.now:null,end:d?d.end:null,kind:d?d.kind:null,total:a.total!=null?a.total:null,stock:a.stock!=null?a.stock:null};}
+  return{month:ym,now:d?d.now:null,end:d?d.end:null,kind:d?d.kind:null,total:a.total!=null?a.total:null,stock:a.stock!=null?a.stock:null,rakuten:d?d.main:null};}
 /* 今月と前の月（＋保存した月）を書く。合言葉と金額は URL ではなく本文で送る */
 function pushSheet(extra){if(!S.gas)return Promise.resolve(false);
   var ms=[YM,addYm(YM,-1)].concat(extra||[]).filter(function(m,i,a){return a.indexOf(m)===i;});

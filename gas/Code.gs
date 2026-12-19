@@ -42,9 +42,9 @@ function doGet(e) {
 
 /* ---------- スプシ「預金db」への記録 ---------- */
 var SHEET_NAME = '預金db';
-var SHEET_HEAD = ['月', '預金（今日の時点）', '預金（月末）', '月末の種類', '総資産', '株', '更新日時'];
+var SHEET_HEAD = ['月', '預金（今日の時点）', '預金（月末）', '月末の種類', '総資産', '株', '更新日時', '楽天（今月末に残りそう）'];
 
-/* アプリから届く：{ token, rows: [{ month:'2026-12', now, end, kind, total, stock }] }
+/* アプリから届く：{ token, rows: [{ month:'2026-12', now, end, kind, total, stock, rakuten }] }
  * null の項目は書かない（前の値を残す） */
 function doPost(e) {
   var props = PropertiesService.getScriptProperties();
@@ -66,7 +66,7 @@ function doPost(e) {
 function writeRows_(ss, rows) {
   var sh = ss.getSheetByName(SHEET_NAME);
   if (!sh) throw new Error('「' + SHEET_NAME + '」タブが見つかりません');
-  if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, SHEET_HEAD.length).setValues([SHEET_HEAD]).setFontWeight('bold');
+  sh.getRange(1, 1, 1, SHEET_HEAD.length).setValues([SHEET_HEAD]).setFontWeight('bold');   // 見出しはいつも最新の形に
   sh.getRange('A:A').setNumberFormat('@');   // 「2026-12」を日付に変えさせない
   var at = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'), n = 0;
   rows.forEach(function (r) {
@@ -75,7 +75,7 @@ function writeRows_(ss, rows) {
     for (var i = 0; i < months.length; i++) if (months[i][0] === r.month) { row = i + 2; break; }
     if (row < 0) row = last + 1;
     var cur = row <= last ? sh.getRange(row, 1, 1, SHEET_HEAD.length).getValues()[0] : SHEET_HEAD.map(function () { return ''; });
-    var val = [r.month, r.now, r.end, r.kind, r.total, r.stock, at];
+    var val = [r.month, r.now, r.end, r.kind, r.total, r.stock, at, r.rakuten];
     for (var k = 1; k < val.length; k++) if (val[k] === null || val[k] === undefined || val[k] === '') val[k] = cur[k];
     sh.getRange(row, 1, 1, val.length).setValues([val]);
     n++;
