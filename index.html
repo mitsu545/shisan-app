@@ -588,6 +588,13 @@ $("s-backup").onclick=function(){var t=JSON.stringify(S);
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){alert("コピーしました。メモ帳などに貼って保存してください。");},function(){prompt("これをコピーして保存してください",t);});};
 
 ensure(YM);autoClose();save();render();showTab(S.tab||"y");sync();
+/* ホーム画面のアプリは、開き直しても前の画面が戻るだけのことがある。
+   5分以上たって前に出たら読み込み直す（日付・メール取り込み・スプシへの記録をやり直す）。入力中の画面があるときはしない */
+var LOADED=Date.now();
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState!=="visible"||Date.now()-LOADED<5*60000)return;
+  if(document.querySelector("dialog[open]"))return;
+  location.reload();});
 })();
 </script>
 </body>
