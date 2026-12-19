@@ -84,7 +84,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 <div class="top"><div><h1 id="ttl">今月</h1><div class="sync" id="sync"></div></div>
   <button class="icon" id="btn-set" aria-label="設定">⚙ 設定</button></div>
 
-<div class="tabs"><button id="tab-y" class="on">今月の予報</button><button id="tab-p">預金の進捗</button></div>
+<div class="tabs"><button id="tab-y" class="on">今月の予報</button><button id="tab-p">預金の進捗</button><button id="tab-a">月の資産額</button></div>
 
 <div id="pane-y">
 <div class="prompt" id="ask-start" hidden>
@@ -124,6 +124,18 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
   <div id="p-chart"></div>
   <div class="legend"><span><i class="lg-goal"></i>目標</span><span><i class="lg-ok"></i>実績</span><span><i class="lg-ng"></i>実績（目標未達）</span><span><i class="lg-est"></i>見込み</span></div></div>
 <div class="tile"><div class="cap">月ごとの数字（万円）</div><div id="p-table"></div></div>
+</div>
+
+<div id="pane-a" hidden>
+<div class="tile"><div class="cap">月の資産額を入れる</div>
+  <label>月</label><input type="month" id="as-month">
+  <label>預金（自動：今月の予報の「今月末に残りそう」＋SBI）</label><div class="v num" id="as-dep" style="font-size:28px">—<small>万円</small></div>
+  <div class="small" id="as-dep-note"></div>
+  <label>総資産（円）</label><input type="number" inputmode="numeric" id="as-total">
+  <label>株（円）</label><input type="number" inputmode="numeric" id="as-stock">
+  <div class="btns"><button class="ok" id="as-save">保存（スプシにも記録）</button></div>
+  <div class="small" id="as-msg"></div></div>
+<div class="tile"><div class="cap">月ごとの資産額（万円）</div><div id="as-table"></div></div>
 </div>
 
 <button class="add" id="btn-add">＋ 支出メモ・予定を追加</button>
@@ -203,7 +215,8 @@ var MATCH={seisan:{d:[1,11],min:30000,max:200000,dir:1},rent:{d:[8,12],min:10000
   salary:{d:[12,16],min:280000,max:360000,dir:1},ideco:{d:[24,29],min:22000,max:24000,dir:-1},card2:{d:[25,29],min:1,max:100000,dir:-1},card1:{d:[26,30],min:1,max:9e9,dir:-1}};
 
 var SYNC_ERR="";
-var S={target:500000,sbi:0,goals:{},hist:{},tab:"y",tpl:DEFAULT_TPL,months:{},gas:"",token:"",feed:null,feedAt:null,used:{}};
+var S={target:500000,sbi:0,goals:{},hist:{},tab:"y",tpl:DEFAULT_TPL,months:{},gas:"",token:"",feed:null,feedAt:null,used:{},assets:{},sheetAt:null};
+var SHEET_ERR="";
 try{var raw=store.get(KEY);if(raw)S=Object.assign(S,JSON.parse(raw));}catch(e){}
 function save(){store.set(KEY,JSON.stringify(S));}
 
@@ -328,8 +341,25 @@ function sync(){if(!S.gas){$("sync").textContent="";return;}
   $("sync").textContent="メールから取り込み中…";
   fetch(S.gas+(S.gas.indexOf("?")<0?"?":"&")+"token="+encodeURIComponent(S.token||""))
     .then(function(r){return r.json();}).then(function(j){if(j.error)throw new Error(j.error);
-      SYNC_ERR="";S.feed=j;S.feedAt=new Date().toISOString();applyFeed();render();})
+      SYNC_ERR="";S.feed=j;S.feedAt=new Date().toISOString();applyFeed();render();pushSheet([]);})
     .catch(function(e){SYNC_ERR="メールの取り込みに失敗："+e.message;$("sync").textContent=SYNC_ERR;});}
+
+/* ---------- スプシ「預金db」への記録（GAS の doPost） ---------- */
+/* その月の預金（月末）：今月は予報の「今月末に残りそう」＋SBI、前の月までは締めた結果 */
+function depOf(ym){var sbi=S.sbi||0;
+  if(ym===YM){var c=calc(YM);return c.start==null?null:{now:c.todayBal+sbi,end:c.end+sbi,kind:"見込み"};}
+  var h=S.hist[ym];return h?{now:null,end:h.main+h.sbi,kind:h.est?"推定":"実績"}:null;}
+function sheetRow(ym){var d=depOf(ym),a=S.assets[ym]||{};
+  if(!d&&a.total==null&&a.stock==null)return null;
+  return{month:ym,now:d?d.now:null,end:d?d.end:null,kind:d?d.kind:null,total:a.total!=null?a.total:null,stock:a.stock!=null?a.stock:null};}
+/* 今月と前の月（＋保存した月）を書く。合言葉と金額は URL ではなく本文で送る */
+function pushSheet(extra){if(!S.gas)return Promise.resolve(false);
+  var ms=[YM,addYm(YM,-1)].concat(extra||[]).filter(function(m,i,a){return a.indexOf(m)===i;});
+  var rows=ms.map(sheetRow).filter(Boolean);if(!rows.length)return Promise.resolve(false);
+  return fetch(S.gas,{method:"POST",body:JSON.stringify({token:S.token||"",rows:rows})})
+    .then(function(r){return r.json();}).then(function(j){if(j.error)throw new Error(j.error);
+      SHEET_ERR="";S.sheetAt=new Date().toISOString();save();render();return true;})
+    .catch(function(e){SHEET_ERR="スプシへの記録に失敗："+(e instanceof SyntaxError?"GASを新しいバージョンでデプロイしてください":e.message);render();return false;});}
 
 /* ---------- 画面 ---------- */
 function tag(e){
@@ -421,13 +451,27 @@ function renderProgress(){
   rows.forEach(function(r){var lab=r.kind==="done"?(r.est?"（推定）":""):r.kind==="cur"?"（見込み）":r.kind==="next"?"（予報）":"";
     t+='<tr'+(r.ym===YM?' class="cur"':'')+'><td>'+(r.ym.slice(5)==="01"?r.ym.slice(2,4)+"年":"")+(+r.ym.slice(5))+'月</td><td>'+(r.goal!=null?m0(r.goal):"—")+'</td><td>'+(r.val!=null?man(r.val)+lab:"—")+'</td><td class="'+(r.val!=null&&r.goal!=null?(r.val>=r.goal?"plus":"minus"):"")+'">'+(r.val!=null&&r.goal!=null?(r.val>=r.goal?"＋":"−")+man(Math.abs(r.val-r.goal)):"")+'</td></tr>';});
   $("p-table").innerHTML=t+'</table>';}
-function showTab(t){S.tab=t;$("pane-y").hidden=t!=="y";$("pane-p").hidden=t!=="p";$("btn-add").hidden=t!=="y";
-  $("tab-y").className=t==="y"?"on":"";$("tab-p").className=t==="p"?"on":"";if(t==="p")renderProgress();}
+/* ---------- 月の資産額（総資産・株は手入力、預金は自動） ---------- */
+function renderAssets(){var ym=$("as-month").value||YM,d=depOf(ym),a=S.assets[ym]||{};
+  $("as-dep").innerHTML=(d?man(d.end):"—")+"<small>万円</small>";
+  $("as-dep-note").textContent=d?(d.kind==="見込み"?"今月末の見込み（楽天 "+man(d.end-(S.sbi||0))+"万 ＋ SBI "+man(S.sbi||0)+"万）":d.kind==="実績"?"締めた結果（翌月の月初残高＋SBI）":"見込みで仮に締めた結果（翌月の月初残高を入れると実際の額になります）")
+    :(ym===YM?"「今月の予報」で月初の残高を入れると出ます":"この月の預金の記録はありません");
+  if(document.activeElement!==$("as-total"))$("as-total").value=a.total!=null?a.total:"";
+  if(document.activeElement!==$("as-stock"))$("as-stock").value=a.stock!=null?a.stock:"";
+  var ms=Object.keys(S.assets).concat(Object.keys(S.hist),[YM]).filter(function(m,i,x){return x.indexOf(m)===i;}).sort().reverse();
+  var t='<table class="pt"><tr><th>月</th><th>預金</th><th>株</th><th>総資産</th></tr>';
+  ms.forEach(function(m){var dd=depOf(m),aa=S.assets[m]||{};
+    t+='<tr'+(m===YM?' class="cur"':'')+'><td>'+(m.slice(5)==="01"||m===ms[ms.length-1]?m.slice(2,4)+"年":"")+(+m.slice(5))+'月</td><td>'+(dd?man(dd.end)+(dd.kind==="実績"?"":"（"+dd.kind+"）"):"—")+'</td><td>'+(aa.stock!=null?man(aa.stock):"—")+'</td><td>'+(aa.total!=null?man(aa.total):"—")+'</td></tr>';});
+  $("as-table").innerHTML=t+'</table>'+(S.sheetAt?'<div class="ds" style="margin-top:6px">スプシに記録：'+new Date(S.sheetAt).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})+'</div>':'');}
+function showTab(t){S.tab=t;$("pane-y").hidden=t!=="y";$("pane-p").hidden=t!=="p";$("pane-a").hidden=t!=="a";$("btn-add").hidden=t!=="y";
+  $("tab-y").className=t==="y"?"on":"";$("tab-p").className=t==="p"?"on":"";$("tab-a").className=t==="a"?"on":"";if(t==="p")renderProgress();if(t==="a")renderAssets();}
 function render(){
   var mo=+YM.slice(5);$("ttl").textContent=mo+"月の予報";
   $("sync").textContent=SYNC_ERR||(S.feedAt?"メール取り込み："+new Date(S.feedAt).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"");
   var c=calc(YM);
   if(c.an&&!SYNC_ERR)$("sync").textContent+=($("sync").textContent?" ・ ":"")+"残高入力 "+mo+"/"+c.an.day;
+  if(SHEET_ERR)$("sync").textContent+=($("sync").textContent?" ・ ":"")+SHEET_ERR;
+  if(S.tab==="a")renderAssets();
   var own=S.months[YM].start!=null;$("ask-start").hidden=own;
   $("ask-carry").textContent=!own&&c.start!=null?"いまは前の月からの引き継ぎ（見込み "+man(c.start)+"万）で計算しています。実際の残高を入れると正確になります":"";$("ask-month").textContent=mo;
   if(c.start==null){["avail","end","next"].forEach(function(id){$(id).innerHTML='—<small>万円</small>';});
@@ -485,9 +529,19 @@ function render(){
 }
 
 /* ---------- 操作 ---------- */
-$("in-start").addEventListener("change",function(){var v=parseInt(this.value,10);if(isNaN(v))return;setStart(YM,v);save();render();});
+$("in-start").addEventListener("change",function(){var v=parseInt(this.value,10);if(isNaN(v))return;setStart(YM,v);save();render();pushSheet([]);});
 $("tab-y").onclick=function(){showTab("y");save();};
 $("tab-p").onclick=function(){showTab("p");save();};
+$("tab-a").onclick=function(){showTab("a");save();};
+$("as-month").value=YM;$("as-month").max=YM;
+$("as-month").addEventListener("change",function(){$("as-total").value="";$("as-stock").value="";$("as-msg").textContent="";renderAssets();});
+$("as-save").onclick=function(){var ym=$("as-month").value;if(!/^\d{4}-\d{2}$/.test(ym)){alert("月を選んでください");return;}
+  var tv=$("as-total").value,sv=$("as-stock").value,a=S.assets[ym]||{};
+  a.total=tv===""?null:parseInt(tv,10);a.stock=sv===""?null:parseInt(sv,10);
+  if(a.total==null&&a.stock==null)delete S.assets[ym];else S.assets[ym]=a;save();renderAssets();
+  if(!S.gas){$("as-msg").textContent="保存しました（スプシへの記録は、⚙設定でGASのURLを入れると始まります）";return;}
+  $("as-msg").textContent="保存しました。スプシに記録中…";
+  pushSheet([ym]).then(function(ok){$("as-msg").textContent=ok?"保存して、スプシにも記録しました":"保存しました（"+(SHEET_ERR||"スプシには記録できませんでした")+"）";});};
 $("btn-flow").onclick=function(){$("flow").hidden=!$("flow").hidden;render();};
 $("btn-add").onclick=function(){$("a-name").value="";$("a-amt").value="";$("a-day").value=TODAY;$("dlg-add").showModal();};
 $("a-cancel").onclick=function(){$("dlg-add").close();};

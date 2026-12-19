@@ -13,6 +13,9 @@
  * しくみ：4時間ごとに、結果をスクリプトの中に保存しておく。アプリが開いたときは、保存した結果をすぐ返す。
  *
  * 設定：①スクリプトプロパティに TOKEN（合言葉）を入れる ②エディタで setup を1回実行（毎日の自動更新が始まる）
+ *
+ * スプシへの記録（任意）：アプリが開くたびに、預金と総資産・株をスプシの「預金db」タブに書く（doPost）
+ *   スクリプトプロパティに SHEET_ID（スプシのURLの /d/ と /edit の間）を入れる。1か月＝1行で、同じ月は上書き
  */
 
 var DAYS_BILL = 230;  // 請求のご案内：何日前まで読むか（請求額÷利用額の比を出すのに使う）
@@ -35,6 +38,58 @@ function doGet(e) {
     } catch (err) { /* 読み直す */ }
   }
   return json_(refresh());
+}
+
+/* ---------- スプシ「預金db」への記録 ---------- */
+var SHEET_NAME = '預金db';
+var SHEET_HEAD = ['月', '預金（今日の時点）', '預金（月末）', '月末の種類', '総資産', '株', '更新日時'];
+
+/* アプリから届く：{ token, rows: [{ month:'2026-12', now, end, kind, total, stock }] }
+ * null の項目は書かない（前の値を残す） */
+function doPost(e) {
+  var props = PropertiesService.getScriptProperties();
+  var token = props.getProperty('TOKEN'), body;
+  try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ error: '送られた形が違います' }); }
+  if (!token || !body || body.token !== token) return json_({ error: '合言葉が違います' });
+  var id = props.getProperty('SHEET_ID');
+  if (!id) return json_({ error: 'GASのスクリプトプロパティに SHEET_ID がありません' });
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return json_({ error: 'ほかの記録の途中です。少しあとで開き直してください' });
+  try {
+    var n = writeRows_(SpreadsheetApp.openById(id), body.rows || []);
+    return json_({ ok: true, rows: n });
+  } catch (err) {
+    return json_({ error: String(err.message || err) });
+  } finally { lock.releaseLock(); }
+}
+
+function writeRows_(ss, rows) {
+  var sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) throw new Error('「' + SHEET_NAME + '」タブが見つかりません');
+  if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, SHEET_HEAD.length).setValues([SHEET_HEAD]).setFontWeight('bold');
+  sh.getRange('A:A').setNumberFormat('@');   // 「2026-12」を日付に変えさせない
+  var at = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'), n = 0;
+  rows.forEach(function (r) {
+    if (!r || !/^\d{4}-\d{2}$/.test(String(r.month))) return;
+    var last = sh.getLastRow(), months = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues() : [], row = -1;
+    for (var i = 0; i < months.length; i++) if (months[i][0] === r.month) { row = i + 2; break; }
+    if (row < 0) row = last + 1;
+    var cur = row <= last ? sh.getRange(row, 1, 1, SHEET_HEAD.length).getValues()[0] : SHEET_HEAD.map(function () { return ''; });
+    var val = [r.month, r.now, r.end, r.kind, r.total, r.stock, at];
+    for (var k = 1; k < val.length; k++) if (val[k] === null || val[k] === undefined || val[k] === '') val[k] = cur[k];
+    sh.getRange(row, 1, 1, val.length).setValues([val]);
+    n++;
+  });
+  /* 月の順に並べる（見出しの行は動かさない） */
+  if (sh.getLastRow() > 2) sh.getRange(2, 1, sh.getLastRow() - 1, SHEET_HEAD.length).sort(1);
+  return n;
+}
+
+/* エディタで実行して、スプシを開けるか確かめる用（読むだけ。書かない）。初回はここでスプシの許可を出す */
+function testSheet() {
+  var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  var ss = SpreadsheetApp.openById(id), sh = ss.getSheetByName(SHEET_NAME);
+  Logger.log(sh ? '「' + SHEET_NAME + '」タブが見つかりました（いま ' + sh.getLastRow() + ' 行）' : '「' + SHEET_NAME + '」タブがありません');
 }
 
 /** 読み直して保存する（毎日自動で動く） */
