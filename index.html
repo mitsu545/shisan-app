@@ -144,7 +144,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 <dialog id="dlg-add"><h2>支出メモ・予定を追加</h2>
   <label>種類</label>
   <select id="a-kind">
-    <option value="card">カードで使った（来月の引き落としに足す）</option>
+    <option value="card">カード（取込中はメモのみ）</option>
     <option value="out">口座から出る（今月）</option>
     <option value="in">口座に入る（今月）</option>
   </select>
@@ -503,7 +503,7 @@ function render(){
       else if(x.key==="card1"||x.key==="card2"){var p=projUsage(x.key,YM);
         if(p&&p.est!=null)h2+='<div class="ds">今月ここまでのカード利用 <b>'+man(p.done)+'万</b>'+(asof?'（'+asof+'時点）':'')+' → 月末までに約'+man(p.est)+'万'+(rate(x.key)!==1?'。請求は利用額の約'+rate(x.key).toFixed(2)+'倍（過去の実績）':'')+(p.avg!=null?'（過去'+p.n+'か月の平均 '+man(p.avg)+'万）':'')+'</div>';}});
     h2+=row("来月末の見込み","約"+Math.round(nx.est/10000)+"万","","tot");
-    h2+='<div class="ds">カードは「今月ここまでのペース」と「過去の月の平均」を、日がたつほどペース寄りに混ぜて予測。精算・給料は過去の入金から、家賃・iDeCoは固定。楽天は「明細メール（確定版）＋お知らせメール（速報版）＋毎月の自動払い＋これから使う分」で出す。三井住友は、利用額に「過去の請求額÷利用額」の比をかけて出す。'+(nm?'支出メモ '+nm+'件。':'')+'</div>';}
+    h2+='<div class="ds">カードは「今月ここまでのペース」と「過去の月の平均」を、日がたつほどペース寄りに混ぜて予測。精算・給料は過去の入金から、家賃・iDeCoは固定。楽天は「明細メール（確定版）＋お知らせメール（速報版）＋毎月の自動払い＋これから使う分」で出す。三井住友は、利用額に「過去の請求額÷利用額」の比をかけて出す。'+(nm?'カードの支出メモ '+nm+'件（メール取り込みを使っているときは、予報に足さない）。':'')+'</div>';}
   $("next-note").innerHTML=h2;
   renderWhy(c,row);renderFix(c,nx);
   if(S.tab==="p")renderProgress();
@@ -517,7 +517,7 @@ function render(){
   var um=unmatched();if(um.length){h+='<div class="sec">メールで見つかった、予定にない入出金</div>';
     um.forEach(function(mv,k){h+='<div class="it"><span class="d">'+mo+'/'+(+mv.date.slice(8,10))+'</span><span class="n">'+(mv.dir>0?"入金":"出金")+'</span><span class="a num '+(mv.dir<0?"minus":"plus")+'">'+sman(mv.dir*mv.amount)+'</span><button class="chk" data-um="'+k+'">追加</button></div>';});}
   var cm=S.months[YM].memos.filter(function(x){return x.kind==="card";});
-  if(cm.length){h+='<div class="sec">カードの支出メモ（来月の引き落としに反映）</div>';
+  if(cm.length){h+='<div class="sec">カードの支出メモ（来月に足すのは取り込みなしの時だけ）</div>';
     cm.forEach(function(x){h+='<div class="it"><span class="d">'+mo+'/'+x.day+'</span><span class="n">'+esc(x.name)+'</span><span class="a num minus">'+sman(-x.amt)+'</span><button class="chk" data-delmemo="'+x.id+'">削除</button></div>';});}
   $("flow").innerHTML=h;
   $("flow").querySelectorAll("[data-ix]").forEach(function(el){el.onclick=function(){openEdit(c.ev[+el.dataset.ix]);};});
