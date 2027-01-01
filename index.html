@@ -306,7 +306,8 @@ function calc(ym){
   live.forEach(function(e){if(e.day>=today&&e.after<low){low=e.after;lowDay=e;}});
   return{ev:ev,start:start!=null?start:base,end:end,minSafe:minSafe,pending:pending,low:lowDay,an:an,todayBal:todayBal};}
 /* 月初の残高を入れたら、前の月を自動で締める（前の月の結果＝この残高＋SBI） */
-function setStart(ym,v){ensure(ym).start=v;if(v!=null)S.hist[addYm(ym,-1)]={main:v,sbi:S.sbi||0};}
+function setStart(ym,v){ensure(ym).start=v;if(v==null)return;var prev=addYm(ym,-1),h=S.hist[prev];
+  S.hist[prev]={main:v,sbi:h&&!h.est?h.sbi:S.sbi||0};}   /* 締め済みの月の SBI は、あとから SBI を直しても変えない */
 /* 新しい月を開いたら、前の月を見込みで仮に締める（月初の残高を入れると、実際の額で上書き） */
 function autoClose(){var prev=addYm(YM,-1);if(!S.months[prev]||S.hist[prev])return;var c=calc(prev);
   if(c.start!=null)S.hist[prev]={main:c.end,sbi:S.sbi||0,est:true};}
@@ -577,8 +578,8 @@ $("btn-set").onclick=function(){var an=ensure(YM).anchor;$("s-bal").value=an?an.
   renderOuts();$("s-gas").value=S.gas;$("s-token").value=S.token;$("dlg-set").showModal();};
 $("s-cancel").onclick=function(){$("dlg-set").close();};
 $("s-ok").onclick=function(){S.target=parseInt($("s-target").value,10)||0;
+  S.sbi=parseInt($("s-sbi").value,10)||0;   /* 同じ保存で前の月を締めるときは、新しい SBI を使う */
   var st=$("s-start").value;setStart(YM,st===""?null:parseInt(st,10));
-  S.sbi=parseInt($("s-sbi").value,10)||0;
   var gl=$("s-goals").value.trim();S.goals=gl?parseGoals(gl):{};
   var bv=$("s-bal").value,oa=S.months[YM].anchor;
   if(bv==="")delete S.months[YM].anchor;else if(!oa||String(oa.bal)!==bv)S.months[YM].anchor={day:TODAY,bal:parseInt(bv,10)};   /* 値を変えたときだけ、今日の日付で入れ直す */
