@@ -289,7 +289,7 @@ function startOf(ym){var m=ensure(ym);if(m.start!=null)return m.start;
   var p=S.months[addYm(ym,-1)];return p?calc(addYm(ym,-1)).end:null;}
 
 function calc(ym){
-  var ev=events(ym),start=startOf(ym),cur=ym===YM,today=cur?TODAY:0,m=S.months[ym],an=cur&&m.anchor?m.anchor:null;
+  var ev=events(ym),start=startOf(ym),cur=ym===YM,today=cur?TODAY:0,m=S.months[ym],an=ym<=YM&&m.anchor?m.anchor:null;   /* 前の月も、入れた残高を起点にする */
   if(start==null&&!an)return{ev:ev,start:null};
   var after=an?an.day:0,base=an?an.bal:start;      /* 今日の残高を入れたら、その日より後の動きだけを足す */
   var run=start,end=base,safe=base,pending=0,lowDay=null,low=Infinity;
@@ -324,6 +324,9 @@ function nextEnd(cap){var c=calc(YM);if(c.start==null)return null;var n=addYm(YM
   var nm=S.months[n];if(nm)nm.memos.forEach(function(x){if(x.kind!=="card"){var v=x.kind==="in"?x.amt:-x.amt;tot+=v;parts.push({key:"memo",name:x.name,amt:v});}});
   var est=c.end+tot;return{est:est,lo:est-dn,hi:est+up,base:est-dn/2,end:c.end,parts:parts,cardEst:sumEst,cardDone:sumDone,cardEstB:sumEstB,cardDoneB:sumDoneB};}
 
+/* 仮の締め（推定）は、補正やメールの取り込みを反映して楽天の分だけ計算し直す（SBI と、実際の額で締めた月は変えない） */
+function recloseEst(){var prev=addYm(YM,-1),h=S.hist[prev];if(!h||!h.est||!S.months[prev])return;var c=calc(prev);if(c.start!=null)h.main=c.end;}
+
 /* ---------- メールからの取り込み（GAS） ---------- */
 function applyFeed(){var f=S.feed;if(!f)return;
   Object.keys(S.months).forEach(function(ym){var m=S.months[ym];
@@ -341,7 +344,7 @@ function sync(){if(!S.gas){$("sync").textContent="";return;}
   $("sync").textContent="メールから取り込み中…";
   fetch(S.gas+(S.gas.indexOf("?")<0?"?":"&")+"token="+encodeURIComponent(S.token||""))
     .then(function(r){return r.json();}).then(function(j){if(j.error)throw new Error(j.error);
-      SYNC_ERR="";S.feed=j;S.feedAt=new Date().toISOString();applyFeed();render();pushSheet([]);})
+      SYNC_ERR="";S.feed=j;S.feedAt=new Date().toISOString();applyFeed();recloseEst();save();render();pushSheet([]);})
     .catch(function(e){SYNC_ERR="メールの取り込みに失敗："+e.message;$("sync").textContent=SYNC_ERR;});}
 
 /* ---------- スプシ「預金db」への記録（GAS の doPost） ---------- */
@@ -587,7 +590,7 @@ $("s-sync").onclick=function(){S.gas=$("s-gas").value.trim();S.token=$("s-token"
 $("s-backup").onclick=function(){var t=JSON.stringify(S);
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){alert("コピーしました。メモ帳などに貼って保存してください。");},function(){prompt("これをコピーして保存してください",t);});};
 
-ensure(YM);autoClose();save();render();showTab(S.tab||"y");sync();
+ensure(YM);autoClose();recloseEst();save();render();showTab(S.tab||"y");sync();
 /* ホーム画面のアプリは、開き直しても前の画面が戻るだけのことがある。
    5分以上たって前に出たら読み込み直す（日付・メール取り込み・スプシへの記録をやり直す）。入力中の画面があるときはしない */
 var LOADED=Date.now();
