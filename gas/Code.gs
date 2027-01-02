@@ -115,18 +115,59 @@ function readMf_() {
   } catch (e) { return null; }   /* 読めなくても、ほかの取り込みは止めない */
 }
 
+/* 支出ペース用：月ごとに「今日の日付まで（u）」と「15日まで（f）」の利用額を足す */
+var PACE1 = {}, PACE2 = {};
+function addDay_(o, y, m, d, a) {
+  var k = y + '-' + pad_(m), today = Number(Utilities.formatDate(new Date(), 'Asia/Tokyo', 'd'));
+  o[k] = o[k] || { u: 0, f: 0 };
+  if (Number(d) <= today) o[k].u += a;
+  if (Number(d) <= 15) o[k].f += a;
+}
+
+/* 家計簿_DB「記録」タブ：今月と来月の「去年の同じ月」に、いつもより1万円以上多かった費目（固定費は除く） */
+var KB_SKIP = ['住まい', 'サブスク', '水道・光熱', '通信'];
+function readKakeibo_() {
+  try {
+    var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+    var sh = id && SpreadsheetApp.openById(id).getSheetByName('記録');
+    if (!sh || sh.getLastRow() < 2) return null;
+    var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM'), by = {}, months = {};
+    var addM = function (ym, n) { var d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1 + n, 1); return d.getFullYear() + '-' + pad_(d.getMonth() + 1); };
+    var from = addM(now, -12);
+    sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(function (r) {
+      var ym = (r[0] instanceof Date ? Utilities.formatDate(r[0], 'Asia/Tokyo', 'yyyy-MM') : String(r[0]).slice(0, 7));
+      if (r[1] !== '支出' || KB_SKIP.indexOf(r[2]) >= 0 || ym < from || ym >= now) return;
+      months[ym] = 1; by[r[2]] = by[r[2]] || {}; by[r[2]][ym] = (by[r[2]][ym] || 0) + (Number(r[4]) || 0);
+    });
+    var n = Object.keys(months).length || 1, out = {};
+    [addM(now, -12), addM(now, -11)].forEach(function (ly) {
+      out[addM(ly, 12)] = Object.keys(by).map(function (c) {
+        var tot = 0; Object.keys(by[c]).forEach(function (k) { tot += by[c][k]; });
+        return { c: c, a: by[c][ly] || 0, avg: Math.round(tot / n) };
+      }).filter(function (x) { return x.a - x.avg >= 10000; }).sort(function (a, b) { return (b.a - b.avg) - (a.a - a.avg); }).slice(0, 3);
+    });
+    return out;   /* 例：{"2027-01":[{c:"旅行",a:61000,avg:12000}], "2027-02":[]} */
+  } catch (e) { return null; }
+}
+
 /** 読み直して保存する（毎日自動で動く） */
 function refresh() {
-  var rk = readRakuten_();
+  PACE1 = {}; PACE2 = {};
+  var rk = readRakuten_(), c2 = readSmbcUsage_();
   var out = {
     bills: readBills_(),
-    usage: { card1: rk.usage, card2: readSmbcUsage_() },
+    usage: { card1: rk.usage, card2: c2 },
     r1: rk.r1,
     moves: readMoves_(),
     mf: readMf_(),
+    pace: { card1: PACE1, card2: PACE2 },
+    kb: readKakeibo_(),
     since: new Date(Date.now() - DAYS_HIST * 86400000).toISOString().slice(0, 10),
     at: new Date().toISOString()
   };
+  ['card1', 'card2'].forEach(function (c) {   /* ペースは直近4か月分だけ残す（保存できる大きさに限りがある） */
+    Object.keys(out.pace[c]).sort().reverse().slice(4).forEach(function (k) { delete out.pace[c][k]; });
+  });
   var text = JSON.stringify(out);
   /* スクリプトプロパティは1つ約9KBまで。超えたら古い入出金から減らす */
   while (text.length > 8500 && out.moves.length > 10) {
@@ -178,6 +219,7 @@ function readRakuten_() {
     var re = /■利用日[\s:：]*(\d{4})\/(\d{1,2})\/(\d{1,2})[\s\S]*?■利用金額[\s:：]*([\d,]+)/g, m;
     while ((m = re.exec(body)) !== null) {
       add_(usage, m[1], m[2], num_(m[4]));
+      addDay_(PACE1, m[1], m[2], m[3], num_(m[4]));
       if (msg.getDate().getTime() > limit) quick.push({ d: ymd_(m[1], m[2], m[3]), a: num_(m[4]) });
     }
   });
@@ -204,7 +246,7 @@ function readSmbcUsage_() {
   var sum = {};
   eachMessage_('from:statement@vpass.ne.jp subject:ご利用のお知らせ', DAYS_HIST, function (body) {
     var m = body.match(/利用日時?[\s:：]*(\d{4})\/(\d{1,2})\/(\d{1,2})[\s\S]*?([\d,]+)\s*円/);
-    if (m) add_(sum, m[1], m[2], num_(m[4]));
+    if (m) { add_(sum, m[1], m[2], num_(m[4])); addDay_(PACE2, m[1], m[2], m[3], num_(m[4])); }
   });
   return sum;
 }
@@ -248,5 +290,5 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 /* エディタで実行して、ログで読み取り結果を確かめる用（保存はしない） */
 function test() {
   var rk = readRakuten_();
-  Logger.log(JSON.stringify({ bills: readBills_(), usage: { card1: rk.usage, card2: readSmbcUsage_() }, r1: rk.r1, moves: readMoves_(), mf: readMf_() }, null, 1));
+  Logger.log(JSON.stringify({ bills: readBills_(), usage: { card1: rk.usage, card2: readSmbcUsage_() }, r1: rk.r1, moves: readMoves_(), mf: readMf_(), pace: { card1: PACE1, card2: PACE2 }, kb: readKakeibo_() }, null, 1));
 }
