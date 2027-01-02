@@ -353,7 +353,7 @@ function sync(){if(!S.gas){$("sync").textContent="";return;}
   $("sync").textContent="メールから取り込み中…";
   fetch(S.gas+(S.gas.indexOf("?")<0?"?":"&")+"token="+encodeURIComponent(S.token||""))
     .then(function(r){return r.json();}).then(function(j){if(j.error)throw new Error(j.error);
-      SYNC_ERR="";S.feed=j;S.feedAt=new Date().toISOString();applyFeed();recloseEst();save();render();pushSheet([]);})
+      SYNC_ERR="";S.feed=j;S.feedAt=j.at||new Date().toISOString();   /* 取り込み時刻＝GAS がメールを読んだ時刻 */applyFeed();recloseEst();save();render();pushSheet([]);})
     .catch(function(e){SYNC_ERR="メールの取り込みに失敗："+e.message;$("sync").textContent=SYNC_ERR;});}
 
 /* ---------- スプシ「預金db」への記録（GAS の doPost） ---------- */
@@ -526,7 +526,8 @@ function showTab(t){S.tab=t;$("pane-y").hidden=t!=="y";$("pane-p").hidden=t!=="p
   $("tab-y").className=t==="y"?"on":"";$("tab-p").className=t==="p"?"on":"";$("tab-a").className=t==="a"?"on":"";if(t==="p")renderProgress();if(t==="a")renderAssets();}
 function render(){
   var mo=+YM.slice(5);$("ttl").textContent=mo+"月の予報";
-  $("sync").textContent=SYNC_ERR||(S.feedAt?"メール取り込み："+new Date(S.feedAt).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"");
+  $("sync").textContent=SYNC_ERR||(S.feedAt?"メール取り込み："+new Date(S.feedAt).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})
+    +(Date.now()-new Date(S.feedAt).getTime()>26*3600000?"（1日以上たっています。GAS で setup を実行してください）":""):"");
   var c=calc(YM);
   if(c.an&&!SYNC_ERR)$("sync").textContent+=($("sync").textContent?" ・ ":"")+"残高入力 "+mo+"/"+c.an.day;
   if(SHEET_ERR)$("sync").textContent+=($("sync").textContent?" ・ ":"")+SHEET_ERR;
