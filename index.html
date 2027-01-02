@@ -65,7 +65,7 @@ input,select{width:100%;font-size:17px;padding:10px 12px;border:1px solid var(--
 textarea{width:100%;font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-family:inherit}
 .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--ink2);margin-top:6px}
 .legend i{display:inline-block;width:12px;height:10px;margin-right:4px;vertical-align:-1px;border-radius:2px}
-.lg-goal{height:2px!important;background:var(--ink);vertical-align:3px!important}.lg-ok{background:var(--green)}.lg-ng{background:var(--red)}
+.lg-goal{height:0!important;border-top:2px dashed var(--ink);background:none!important;vertical-align:3px!important}.lg-ok{background:var(--green)}.lg-ng{background:var(--red)}
 .lg-est{background:var(--green-bg);border:1px dashed var(--green)}
 .pt{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
 .pt th{font-weight:400;color:var(--ink2);font-size:12px;text-align:right;padding:4px 2px}.pt th:first-child,.pt td:first-child{text-align:left}
@@ -124,7 +124,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
   <div class="cap" id="p-goal" style="margin-top:6px"></div></div>
 <div class="tile"><div class="cap">月ごとの預金と目標</div>
   <div id="p-chart"></div>
-  <div class="legend"><span><i class="lg-goal"></i>目標</span><span><i class="lg-ok"></i>実績</span><span><i class="lg-ng"></i>実績（目標未達）</span><span><i class="lg-est"></i>見込み</span></div></div>
+  <div class="legend"><span><i class="lg-goal"></i>目標（点線）</span><span><i class="lg-ok"></i>実績</span><span><i class="lg-ng"></i>実績（目標未達）</span><span><i class="lg-est"></i>見込み</span></div></div>
 <div class="tile"><div class="cap">月ごとの数字（万円）</div><div id="p-table"></div></div>
 </div>
 
@@ -427,6 +427,7 @@ function goalsNote(){var k=Object.keys(S.goals||{}).sort();$("s-goals-note").tex
 function ymLabel(ym,first){var y=+ym.slice(2,4),m=+ym.slice(5);return(m===1||first)?y+"/"+m:String(m);}
 function progressRows(){
   var keys=Object.keys(S.goals||{}).sort(),from=keys.length?(keys[0]<YM?keys[0]:YM):YM,to=keys.length?keys[keys.length-1]:addYm(YM,1);
+  if(from<addYm(YM,-6))from=addYm(YM,-6);if(to>addYm(YM,6))to=addYm(YM,6);   /* 前後半年（1年分）だけ出す */
   if(to<addYm(YM,1))to=addYm(YM,1);
   var c=calc(YM),sbi=S.sbi||0,rows=[];
   for(var ym=from;ym<=to;ym=addYm(ym,1)){var r={ym:ym,goal:S.goals[ym]!=null?S.goals[ym]:null,kind:"future",val:null};
@@ -445,16 +446,19 @@ function chartSvg(rows){
   var g='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block;margin-top:8px" role="img" aria-label="月ごとの預金と目標">';
   for(var t=y0;t<=y1;t+=step){g+='<line x1="'+L+'" x2="'+(W-4)+'" y1="'+y(t)+'" y2="'+y(t)+'" style="stroke:var(--line);stroke-width:1"/>'
     +'<text x="'+(L-4)+'" y="'+(y(t)+4)+'" text-anchor="end" style="font-size:10px;fill:var(--ink3)">'+Math.round(t/10000)+'万</text>';}
-  rows.forEach(function(r,i){var x=L+sw*i+sw/2,base=y(y0);
+  var gp=[];rows.forEach(function(r,i){var x=L+sw*i+sw/2,base=y(y0);
     if(r.val!=null){var top=y(r.val),h=Math.max(1,base-top),ok=r.goal==null||r.val>=r.goal;
       if(r.kind==="done")g+='<rect x="'+(x-bw/2)+'" y="'+top+'" width="'+bw+'" height="'+h+'" rx="3" style="fill:var(--'+(ok?"green":"red")+')"/>';
       else g+='<rect x="'+(x-bw/2+0.75)+'" y="'+top+'" width="'+(bw-1.5)+'" height="'+(h-0.75)+'" rx="3" style="fill:var(--green-bg);stroke:var(--green);stroke-width:1.5;stroke-dasharray:3 2"/>';}
     if(r.lo!=null)g+='<line x1="'+x+'" x2="'+x+'" y1="'+y(r.hi)+'" y2="'+y(r.lo)+'" style="stroke:var(--green);stroke-width:1.5"/>'
       +'<line x1="'+(x-4)+'" x2="'+(x+4)+'" y1="'+y(r.hi)+'" y2="'+y(r.hi)+'" style="stroke:var(--green);stroke-width:1.5"/><line x1="'+(x-4)+'" x2="'+(x+4)+'" y1="'+y(r.lo)+'" y2="'+y(r.lo)+'" style="stroke:var(--green);stroke-width:1.5"/>';
     if(r.now!=null)g+='<circle cx="'+x+'" cy="'+y(r.now)+'" r="4.5" style="fill:var(--green);stroke:var(--card);stroke-width:2"/>';
-    if(r.goal!=null)g+='<line x1="'+(x-sw*0.45)+'" x2="'+(x+sw*0.45)+'" y1="'+y(r.goal)+'" y2="'+y(r.goal)+'" style="stroke:var(--ink);stroke-width:2"/>';
+    if(r.goal!=null)gp.push(x+","+y(r.goal));
+    if(r.ym===YM&&r.val!=null)g+='<text x="'+x+'" y="'+(y(r.val)-6)+'" text-anchor="middle" style="font-size:11px;font-weight:700;fill:var(--ink)">'+Math.round(r.val/10000)+'万</text>';
     g+='<text x="'+x+'" y="'+(H-8)+'" text-anchor="middle" style="font-size:10px;fill:var(--'+(r.ym===YM?"ink":"ink2")+');font-weight:'+(r.ym===YM?700:400)+'">'+ymLabel(r.ym,i===0)+'</text>';});
-  return g+'</svg><div class="ds" style="margin-top:4px">縦軸は '+Math.round(y0/10000)+'万から。● はいま（今日の時点）、点線の棒は月末の見込み、来月の縦線はふれ幅</div>';}
+  if(gp.length){g+='<polyline points="'+gp.join(" ")+'" style="fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:5 3"/>';
+    var lp=gp[gp.length-1].split(",");g+='<text x="'+(+lp[0])+'" y="'+(+lp[1]-6)+'" text-anchor="end" style="font-size:10px;fill:var(--ink)">目標</text>';}
+  return g+'</svg><div class="ds" style="margin-top:4px">棒が点線（目標）より上なら達成。● は今日の時点、点線の棒は月末の見込み、縦の線は来月のふれ幅（縦軸は '+Math.round(y0/10000)+'万から）</div>';}
 function renderProgress(){
   var rows=progressRows(),c=calc(YM),sbi=S.sbi||0,keys=Object.keys(S.goals||{}).sort(),last=keys.length?keys[keys.length-1]:null;
   if(c.start==null){$("p-now").innerHTML='—<small>万円</small>';$("p-break").textContent="「今月の予報」で月初の残高を入れると計算します";}
