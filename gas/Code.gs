@@ -10,7 +10,8 @@
  *   3b. 三井住友「お支払い金額のお知らせ」 … 今月の引き落とし額と日（カード②）
  *   4. マネーフォワードME「入金／出金のお知らせ」 … 楽天銀行の入出金（1万円以上）
  *
- * しくみ：4時間ごとに、結果をスクリプトの中に保存しておく。アプリが開いたときは、保存した結果をすぐ返す。
+ * しくみ：4時間ごとに、結果をスクリプトの中に保存しておく。アプリが開いたときは、保存した結果をすぐ返す
+ *   （古くても待たせずに返す。読み直すのは自動の更新だけ。保存した結果がまだ1つもないときだけ、その場で読む）。
  *
  * 設定：①スクリプトプロパティに TOKEN（合言葉）を入れる ②エディタで setup を1回実行（毎日の自動更新が始まる）
  *
@@ -22,7 +23,6 @@ var DAYS_BILL = 230;  // 請求のご案内：何日前まで読むか（請求�
 var DAYS_HIST = 230;  // 利用額・入出金：何日前まで読むか（半年分の傾向に使う）
 var DAYS_R1 = 80;     // 楽天の確定版：何日前まで読むか（支払月ごとの合計に使う）
 var DAYS_PEND = 45;   // 確定版がまだ来ていない速報：何日前の利用まで数えるか（古いものは取消などとみなす）
-var MAX_AGE_HOURS = 26; // 保存した結果が、これより古ければ読み直す（時間）
 
 function doGet(e) {
   var props = PropertiesService.getScriptProperties();
@@ -32,10 +32,8 @@ function doGet(e) {
   }
   var cached = props.getProperty('CACHE');
   if (cached) {
-    try {
-      var c = JSON.parse(cached);
-      if (Date.now() - new Date(c.at).getTime() < MAX_AGE_HOURS * 3600000) return json_(c);
-    } catch (err) { /* 読み直す */ }
+    try { JSON.parse(cached); return ContentService.createTextOutput(cached).setMimeType(ContentService.MimeType.JSON); }
+    catch (err) { /* 壊れていたら読み直す */ }
   }
   return json_(refresh());
 }
