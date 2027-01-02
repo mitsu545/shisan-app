@@ -92,6 +92,29 @@ function testSheet() {
   Logger.log(sh ? '「' + SHEET_NAME + '」タブが見つかりました（いま ' + sh.getLastRow() + ' 行）' : '「' + SHEET_NAME + '」タブがありません');
 }
 
+/* スプシ「MF_残高」タブ（Muse が毎朝マネーフォワードから書く）の、いちばん新しい日付の残高をまとめる。
+ * dep＝預金・現金・電子マネー・ポイント（MFの「預金・現金」＋ポイント）、stock＝投資信託＋年金、bank＝楽天銀行 */
+function readMf_() {
+  try {
+    var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+    var sh = id && SpreadsheetApp.openById(id).getSheetByName('MF_残高');
+    if (!sh || sh.getLastRow() < 2) return null;
+    var rows = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues(), last = '';
+    var ymd = function (v) { return v instanceof Date ? Utilities.formatDate(v, 'Asia/Tokyo', 'yyyy-MM-dd') : String(v); };
+    rows.forEach(function (r) { if (ymd(r[0]) > last) last = ymd(r[0]); });
+    var o = { date: last, bank: null, dep: 0, stock: 0, total: 0 };
+    rows.forEach(function (r) {
+      if (ymd(r[0]) !== last) return;
+      var kind = String(r[2]), v = Number(r[3]) || 0;
+      o.total += v;
+      if (kind === '投資信託' || kind === '年金') o.stock += v;
+      else if (kind !== 'カード') o.dep += v;
+      if (String(r[1]) === '楽天銀行') o.bank = v;
+    });
+    return o.bank == null ? null : o;
+  } catch (e) { return null; }   /* 読めなくても、ほかの取り込みは止めない */
+}
+
 /** 読み直して保存する（毎日自動で動く） */
 function refresh() {
   var rk = readRakuten_();
@@ -100,6 +123,7 @@ function refresh() {
     usage: { card1: rk.usage, card2: readSmbcUsage_() },
     r1: rk.r1,
     moves: readMoves_(),
+    mf: readMf_(),
     since: new Date(Date.now() - DAYS_HIST * 86400000).toISOString().slice(0, 10),
     at: new Date().toISOString()
   };
@@ -224,5 +248,5 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 /* エディタで実行して、ログで読み取り結果を確かめる用（保存はしない） */
 function test() {
   var rk = readRakuten_();
-  Logger.log(JSON.stringify({ bills: readBills_(), usage: { card1: rk.usage, card2: readSmbcUsage_() }, r1: rk.r1, moves: readMoves_() }, null, 1));
+  Logger.log(JSON.stringify({ bills: readBills_(), usage: { card1: rk.usage, card2: readSmbcUsage_() }, r1: rk.r1, moves: readMoves_(), mf: readMf_() }, null, 1));
 }
