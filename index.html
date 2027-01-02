@@ -108,7 +108,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 
 <div class="tile warn" id="fix" hidden><div class="cap" id="fix-head"></div><div id="fix-body"></div></div>
 
-<div class="tile" id="band" hidden><div class="cap">預金の合計（楽天＋SBI）の判定</div><div id="band-body"></div></div>
+<div class="tile" id="band" hidden><div class="cap">預金の合計（楽天＋その他）の判定</div><div id="band-body"></div></div>
 
 
 <button class="toggle" id="btn-flow">▼ 今月の流れを見る</button>
@@ -116,12 +116,13 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 </div>
 
 <div id="pane-p" hidden>
-<div class="tile"><div class="cap">いまの預金（楽天＋SBI）</div>
+<div class="tile"><div class="cap">いまの預金（楽天＋その他）</div>
   <div class="v num" id="p-now">—<small>万円</small></div>
   <div class="cap" id="p-break"></div>
   <div class="cap" id="p-vs" style="margin-top:6px"></div>
   <div class="bar"><i id="p-fill" style="width:0"></i></div>
   <div class="cap" id="p-goal" style="margin-top:6px"></div></div>
+<div class="tile" id="p-pace" hidden><div class="cap" id="pc-head"></div><div class="v num" id="pc-v" style="font-size:28px"></div><div id="pc-body"></div></div>
 <div class="tile"><div class="cap">月ごとの預金と目標</div>
   <div id="p-chart"></div>
   <div class="legend"><span><i class="lg-goal"></i>目標（点線）</span><span><i class="lg-ok"></i>実績</span><span><i class="lg-ng"></i>実績（目標未達）</span><span><i class="lg-est"></i>見込み</span></div></div>
@@ -131,7 +132,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 <div id="pane-a" hidden>
 <div class="tile"><div class="cap">月の資産額を入れる</div>
   <label>月</label><input type="month" id="as-month">
-  <label>預金（自動：今月の予報の「今月末に残りそう」＋SBI）</label><div class="v num" id="as-dep" style="font-size:28px">—<small>万円</small></div>
+  <label>預金（自動：今月の予報の「今月末に残りそう」＋その他の預金）</label><div class="v num" id="as-dep" style="font-size:28px">—<small>万円</small></div>
   <div class="small" id="as-dep-note"></div>
   <label>総資産（円）</label><input type="number" inputmode="numeric" id="as-total">
   <label>株（円）</label><input type="number" inputmode="numeric" id="as-stock">
@@ -168,7 +169,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:" ▼";font-
 <dialog id="dlg-set"><h2>設定</h2>
   <label>残したい額（円）</label><input type="number" inputmode="numeric" id="s-target">
   <div class="sec">預金の進捗</div>
-  <label>SBI（貯金用）の残高（円）　変わったときだけ入れ直す</label><input type="number" inputmode="numeric" id="s-sbi">
+  <label>その他の預金（SBI・立て替え・現金など）（円）　マネーフォワードから自動で入る。入らないときだけ入力</label><input type="number" inputmode="numeric" id="s-sbi">
   <label>月ごとの目標（貼り付け。1行に「2026-11 236」のように 年-月 と 万円）</label><textarea id="s-goals" rows="5" placeholder="2026-11 236&#10;2026-12 240"></textarea>
   <div class="small" id="s-goals-note"></div>
   <div class="row"><div><label>預金の下限（円）　これを切りそうなら知らせる</label><input type="number" inputmode="numeric" id="s-floor"></div>
@@ -334,6 +335,9 @@ function recloseEst(){var prev=addYm(YM,-1),h=S.hist[prev];if(!h||!h.est||!S.mon
 
 /* ---------- メールからの取り込み（GAS） ---------- */
 function applyFeed(){var f=S.feed;if(!f)return;
+  var mf=f.mf;S.sbiAuto=!!mf;
+  if(mf){S.sbi=mf.dep-mf.bank;   /* 楽天以外の預金（SBI・立て替え・現金・ポイントなど） */
+    if(mf.date.slice(0,7)===YM){var a=S.assets[YM]||{};if(a.total==null||a.auto)S.assets[YM]={total:mf.total,stock:mf.stock,auto:true};}}
   Object.keys(S.months).forEach(function(ym){var m=S.months[ym];
     if(ym>=YM)m.items.forEach(function(i){if(i.st==="est"&&!i.manual&&(i.key==="seisan"||i.key==="salary"||i.key==="card1"||i.key==="card2")){
       var t=S.tpl.filter(function(x){return x.key===i.key;})[0],a=t&&tplAmt(t,ym);if(a!=null)i.amt=a;}});
@@ -416,7 +420,7 @@ function renderBand(c,nx){var f=S.floor||0,k=S.cap||0,sbi=S.sbi||0,h="";
     else if(k&&end>k)h='<div class="dr"><span>今月末</span><span class="num plus">約'+man(end)+'万</span></div>'
       +'<div class="ds">上限 '+m0(k)+'万を <b>約'+man(end-k)+'万</b> 超えそうです。超えた分は NISA へ回せます。</div>';
     else h='<div class="ds">今月末 約'+man(end)+'万、'+lo[0]+' 約'+man(lo[1]+sbi)+'万。'+(f?'下限 '+m0(f)+'万':'')+(f&&k?'〜':'')+(k?'上限 '+m0(k)+'万':'')+' の中に収まっています。</div>';
-    if(!sbi)h+='<div class="ds">SBI の残高が 0 のままです（⚙設定で入れると正しく判定します）。</div>';}
+    if(!sbi)h+='<div class="ds">その他の預金が 0 のままです（⚙設定で入れると正しく判定します）。</div>';}
   $("band").className="tile"+(h.indexOf("切りそう")>=0?" warn":"");$("band").hidden=!h;$("band-body").innerHTML=h;}
 
 /* ---------- 預金の進捗（楽天＋SBI と、月ごとの目標） ---------- */
@@ -459,17 +463,49 @@ function chartSvg(rows){
   if(gp.length){g+='<polyline points="'+gp.join(" ")+'" style="fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:5 3"/>';
     var lp=gp[gp.length-1].split(",");g+='<text x="'+(+lp[0])+'" y="'+(+lp[1]-6)+'" text-anchor="end" style="font-size:10px;fill:var(--ink)">目標</text>';}
   return g+'</svg><div class="ds" style="margin-top:4px">棒が点線（目標）より上なら達成。● は今日の時点、点線の棒は月末の見込み、縦の線は来月のふれ幅（縦軸は '+Math.round(y0/10000)+'万から）</div>';}
+/* 来月の目標に届きそうか：今月のカードの支出ペース（過去3か月の同じ日までと比べる）と、過去のデータからの注意点 */
+function renderPace(rows){var n=addYm(YM,1),r=rows.filter(function(x){return x.ym===n;})[0],nx=nextEnd(null),pc=S.feed&&S.feed.pace;
+  if(!r||r.goal==null||!nx){$("p-pace").hidden=true;return;}
+  var sbi=S.sbi||0,gap=r.val-r.goal,h="",el=Math.max(1,TODAY-1),left=dim(YM)-TODAY+1;
+  $("pc-head").textContent="来月（"+(+n.slice(5))+"月）の目標 "+m0(r.goal)+"万 まで";
+  $("pc-v").innerHTML='予報 '+man(r.val)+'<small>万</small> <span class="'+(gap>=0?"plus":"minus")+'" style="font-size:18px">'+(gap>=0?"＋":"−")+man(Math.abs(gap))+'万</span>';
+  /* ① 支出ペース：今日までのカード利用 ÷ 過去3か月の同じ日までの平均 */
+  var now=0,past=[],half=[];["card1","card2"].forEach(function(k){var u=usageOf(k,YM);if(u)now+=u;});
+  if(pc)for(var j=1;j<=3;j++){var ym=addYm(YM,-j),u=0,f=0,tot=0,ok=false;
+    ["card1","card2"].forEach(function(k){var x=pc[k]&&pc[k][ym];if(x){u+=x.u;f+=x.f;ok=true;}var t=usageOf(k,ym);if(t)tot+=t;});
+    if(ok){past.push(u);if(tot>0)half.push(1-f/tot);}}
+  if(TODAY<7)h+='<div class="ds">月のはじめ（6日まで）はペースがぶれやすいので、支出ペースは7日から出します。</div>';
+  else if(past.length){var avg=sum(past)/past.length,pr=avg>0?Math.round((now/avg-1)*100):0;
+    h+='<div class="sec">今月の支出ペース（今日 '+(+YM.slice(5))+'/'+TODAY+' まで）</div>'
+      +'<div class="dr"><span>カードの利用</span><span class="num">'+man(now)+'万</span></div>'
+      +'<div class="dr"><span>いつもの同じ日（過去'+past.length+'か月の平均）</span><span class="num">'+man(avg)+'万</span></div>'
+      +'<div class="ds">→ いつもより <b class="'+(pr>10?"minus":pr<-10?"plus":"")+'">'+Math.abs(pr)+'% '+(pr>=0?"速い":"ゆっくり")+'</b></div>';}
+  /* ② このペースが続くと（今月のカードをペースどおりに伸ばす） */
+  var vp=r.val;if(TODAY>=7){var paced=Math.round(now/el*dim(YM));vp=nextEnd(paced).est+sbi;
+    h+='<div class="sec">このペースが続くと</div><div class="dr"><span>来月末</span><span class="num '+(vp>=r.goal?"plus":"minus")+'">'+man(vp)+'万（目標まで '+(vp>=r.goal?"＋":"−")+man(Math.abs(vp-r.goal))+'万）</span></div>';}
+  /* ③ 目標に届くための、今月の残りのカード支出の目安（nextEnd の cap を二分探索） */
+  if(gap<0||vp<r.goal){var lo=now,hi=Math.max(now,nx.cardEst);
+    if(nextEnd(lo).est+sbi<r.goal)h+='<div class="ds">今月のカードを今日で止めても、目標まで約'+man(r.goal-nextEnd(lo).est-sbi)+'万 足りません。</div>';
+    else{for(var t=0;t<30;t++){var mid=(lo+hi)/2;if(nextEnd(mid).est+sbi>=r.goal)lo=mid;else hi=mid;}
+      h+='<div class="ds">目標に届くには：今月の残りのカードの支出を <b>1日 '+yen(Math.max(0,(lo-now)/left))+'円</b> まで（残り'+left+'日で 約'+man(lo-now)+'万）</div>';}}
+  /* ④ 注意点 */
+  var notes=[];
+  if(half.length>=2&&half.every(function(x){return x>0.55;}))notes.push("月の後半に支出が増えやすい（過去"+half.length+"か月とも、16日以降が半分を超える）");
+  var kb=S.feed&&S.feed.kb;[YM,n].forEach(function(m){(kb&&kb[m]||[]).forEach(function(x){
+    notes.push("去年の"+(+m.slice(5))+"月は「"+x.c+"」が "+man(x.a)+"万（いつもの月 "+man(x.avg)+"万）");});});
+  if(notes.length)h+='<div class="sec">注意点（過去のデータから）</div>'+notes.map(function(x){return'<div class="ds">・'+x+'</div>';}).join("");
+  $("pc-body").innerHTML=h;$("p-pace").hidden=false;}
 function renderProgress(){
   var rows=progressRows(),c=calc(YM),sbi=S.sbi||0,keys=Object.keys(S.goals||{}).sort(),last=keys.length?keys[keys.length-1]:null;
   if(c.start==null){$("p-now").innerHTML='—<small>万円</small>';$("p-break").textContent="「今月の予報」で月初の残高を入れると計算します";}
   else{var now=c.todayBal+sbi,cur=rows.filter(function(r){return r.ym===YM;})[0];
     $("p-now").innerHTML=man(now)+"<small>万円</small>";
-    $("p-break").textContent="楽天 "+man(c.todayBal)+"万（今日の時点）＋ SBI "+man(sbi)+"万"+(sbi?"":"（⚙設定で入力）");
+    $("p-break").textContent="楽天 "+man(c.todayBal)+"万（今日の時点）＋ その他 "+man(sbi)+"万"+(S.sbiAuto?"（マネーフォワード "+(+S.feed.mf.date.slice(5,7))+"/"+(+S.feed.mf.date.slice(8))+"）":sbi?"":"（⚙設定で入力）");
     $("p-vs").textContent=cur&&cur.goal!=null?"今月末の見込み "+man(cur.val)+"万 ／ 今月の目標 "+m0(cur.goal)+"万（"+(cur.val>=cur.goal?"＋":"−")+man(Math.abs(cur.val-cur.goal))+"万）":"今月の目標は、⚙設定の「月ごとの目標」に貼り付けると出ます";
     if(last){var lg=S.goals[last],pc=Math.max(0,Math.min(100,now/lg*100));$("p-fill").style.width=pc+"%";
       $("p-goal").textContent=(+last.slice(0,4))+"年"+(+last.slice(5))+"月の目標 "+m0(lg)+"万まで、あと "+man(Math.max(0,lg-now))+"万（いま "+Math.round(pc)+"%）";}
     else{$("p-fill").style.width="0";$("p-goal").textContent="";}}
-  $("p-chart").innerHTML=chartSvg(rows);
+  $("p-chart").innerHTML=chartSvg(rows);renderPace(rows);
   var t='<table class="pt"><tr><th>月</th><th>目標</th><th>実績・見込み</th><th>差</th></tr>';
   rows.forEach(function(r){var lab=r.kind==="done"?(r.est?"（推定）":""):r.kind==="cur"?"（見込み）":r.kind==="next"?"（予報）":"";
     t+='<tr'+(r.ym===YM?' class="cur"':'')+'><td>'+(r.ym.slice(5)==="01"?r.ym.slice(2,4)+"年":"")+(+r.ym.slice(5))+'月</td><td>'+(r.goal!=null?m0(r.goal):"—")+'</td><td>'+(r.val!=null?man(r.val)+lab:"—")+'</td><td class="'+(r.val!=null&&r.goal!=null?(r.val>=r.goal?"plus":"minus"):"")+'">'+(r.val!=null&&r.goal!=null?(r.val>=r.goal?"＋":"−")+man(Math.abs(r.val-r.goal)):"")+'</td></tr>';});
@@ -477,7 +513,7 @@ function renderProgress(){
 /* ---------- 月の資産額（総資産・株は手入力、預金は自動） ---------- */
 function renderAssets(){var ym=$("as-month").value||YM,d=depOf(ym),a=S.assets[ym]||{};
   $("as-dep").innerHTML=(d?man(d.end):"—")+"<small>万円</small>";
-  $("as-dep-note").textContent=d?(d.kind==="見込み"?"今月末の見込み（楽天 "+man(d.end-(S.sbi||0))+"万 ＋ SBI "+man(S.sbi||0)+"万）":d.kind==="実績"?"締めた結果（翌月の月初残高＋SBI）":"見込みで仮に締めた結果（翌月の月初残高を入れると実際の額になります）")
+  $("as-dep-note").textContent=d?(d.kind==="見込み"?"今月末の見込み（楽天 "+man(d.end-(S.sbi||0))+"万 ＋ その他 "+man(S.sbi||0)+"万）":d.kind==="実績"?"締めた結果（翌月の月初残高＋SBI）":"見込みで仮に締めた結果（翌月の月初残高を入れると実際の額になります）")
     :(ym===YM?"「今月の予報」で月初の残高を入れると出ます":"この月の預金の記録はありません");
   if(document.activeElement!==$("as-total"))$("as-total").value=a.total!=null?a.total:"";
   if(document.activeElement!==$("as-stock"))$("as-stock").value=a.stock!=null?a.stock:"";
@@ -560,7 +596,7 @@ $("as-month").value=YM;$("as-month").max=YM;
 $("as-month").addEventListener("change",function(){$("as-total").value="";$("as-stock").value="";$("as-msg").textContent="";renderAssets();});
 $("as-save").onclick=function(){var ym=$("as-month").value;if(!/^\d{4}-\d{2}$/.test(ym)){alert("月を選んでください");return;}
   var tv=$("as-total").value,sv=$("as-stock").value,a=S.assets[ym]||{};
-  a.total=tv===""?null:parseInt(tv,10);a.stock=sv===""?null:parseInt(sv,10);
+  a.total=tv===""?null:parseInt(tv,10);a.stock=sv===""?null:parseInt(sv,10);delete a.auto;   /* 手で保存した月は、マネーフォワードで上書きしない */
   if(a.total==null&&a.stock==null)delete S.assets[ym];else S.assets[ym]=a;save();renderAssets();
   if(!S.gas){$("as-msg").textContent="保存しました（スプシへの記録は、⚙設定でGASのURLを入れると始まります）";return;}
   $("as-msg").textContent="保存しました。スプシに記録中…";
